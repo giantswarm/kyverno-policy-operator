@@ -158,12 +158,14 @@ The operator exposes Prometheus metrics on the metrics endpoint (scraped by
 - `kyverno_policy_operator_legacy_exceptions_enabled`: whether `kyverno.io/v2` PolicyExceptions are
   being written (`1`) or not (`0`).
 - `kyverno_policy_operator_unresolved_policy_refs{policy}`: gspolexes whose
-  `status.unresolvedPolicies` lists the policy.
+  `status.unresolvedPolicies` lists the policy. It stays empty while the cluster's gspolex CRD has
+  no status subresource.
 - `kyverno_policy_operator_generation_errors_total{api,reason}`: errors writing or deleting generated
   PolicyExceptions (`reason`: `lookup_failed`, `apply_failed`, `delete_failed`, and for `cel` only,
   `name_taken`).
 
 The gauges report `0` for the sources `gspolex` and `chart-operator` when they found none; other
-sources only appear while they have exceptions. Every error series starts at `0`. The `legacy` and
+sources, such as exceptions written by older operator versions, only appear while they have
+exceptions. Every error series starts at `0`. The `legacy` and
 dual gauges are missing while the legacy CRDs are absent or the legacy list fails, and
 `unresolved_policy_refs` only has series for names that are unresolved.

@@ -20,14 +20,14 @@ const (
 
 // objectName falls back to generateName for objects that the API server names after admission,
 // such as Pods created by a ReplicaSet.
-const objectName = `(object.metadata.?name.orValue("") != "" ? object.metadata.name : object.metadata.?generateName.orValue(""))`
+const objectName = `(object.?metadata.?name.orValue("") != "" ? object.metadata.name : object.?metadata.?generateName.orValue(""))`
 
 // Target namespaces are compared with the object's namespace, and for a Namespace with its own
 // name, as in Kyverno's namespace matching for legacy exceptions. A wildcard kind decides by the
 // object's kind.
 const (
-	objectNamespace         = `object.metadata.?namespace.orValue("")`
-	namespaceName           = `object.metadata.?name.orValue("")`
+	objectNamespace         = `object.?metadata.?namespace.orValue("")`
+	namespaceName           = `object.?metadata.?name.orValue("")`
 	objectNamespaceOrItself = `(object.kind == "Namespace" ? ` + namespaceName + ` : ` + objectNamespace + `)`
 )
 
@@ -218,22 +218,32 @@ func quoteAll(values []string) string {
 }
 
 // chartOperatorMatchConditions exempts chart-operator's CREATE and UPDATE of the given kinds, with
-// one check per line. Kinds may use Kyverno's "group/version/Kind" format; only the kind is
-// compared. Background scans have no request, so request is checked for null before it is read.
+// one check per line. Kinds may use Kyverno's "Kind", "version/Kind" or "group/version/Kind"
+// format, and the group and version are checked too. A kind with a subresource cannot be checked on
+// the object and is left out. Background scans have no request, so request is checked for null
+// before it is read.
 func chartOperatorMatchConditions(kinds []string) []admissionregistrationv1.MatchCondition {
-	names := make([]string, 0, len(kinds))
+	clauses := make([]string, 0, len(kinds))
 	for _, k := range kinds {
-		_, _, kind, _ := kubeutils.ParseKindSelector(k)
-		if kind != "" && !slices.Contains(names, kind) {
-			names = append(names, kind)
+		group, version, kind, subresource := kubeutils.ParseKindSelector(k)
+		if kind == "" || subresource != "" {
+			continue
 		}
+		clause := "(" + allOf(apiVersionPattern(group, version), kindPattern(kind)) + ")"
+		if !slices.Contains(clauses, clause) {
+			clauses = append(clauses, clause)
+		}
+	}
+	kindCheck := "false"
+	if len(clauses) > 0 {
+		kindCheck = "(" + strings.Join(clauses, " || ") + ")"
 	}
 	return []admissionregistrationv1.MatchCondition{{
 		Name: ChartOperatorMatchConditionName,
 		Expression: fmt.Sprintf(`request != null && has(request.userInfo) && has(request.userInfo.username) &&
 request.userInfo.username == %s &&
 request.operation in ["CREATE", "UPDATE"] &&
-object != null && object.kind in [%s]`,
-			strconv.Quote(ChartOperatorUsername), quoteAll(names)),
+object != null && %s`,
+			strconv.Quote(ChartOperatorUsername), kindCheck),
 	}}
 }

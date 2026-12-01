@@ -145,8 +145,9 @@ func translateTargetsToResourceFilters(targets []policyAPI.Target) kyvernov1.Res
 	return resourceFilters
 }
 
-// dropEmptyNames removes empty target names, which cannot name an object. A target left with no names
-// is dropped as well: without names it would match every name.
+// dropEmptyNames removes empty target names, which cannot name an object. A target whose names were
+// all empty is dropped, since without names it would match every name. A target written with no
+// names at all is kept and matches every name, as a legacy exception does.
 func dropEmptyNames(logger logr.Logger, targets []policyAPI.Target) []policyAPI.Target {
 	kept := make([]policyAPI.Target, 0, len(targets))
 	for _, target := range targets {

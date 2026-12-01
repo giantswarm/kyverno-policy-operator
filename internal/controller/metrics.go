@@ -24,8 +24,8 @@ var GenerationErrors = prometheus.NewCounterVec(prometheus.CounterOpts{
 }, []string{"api", "reason"})
 
 // sources are the policy.giantswarm.io/source values the gauges always report, with 0 when they
-// found none, so dashboards show 0 instead of no data. Other sources, taken from a gspolex's
-// managed-by label, only show up while they have exceptions.
+// found none, so dashboards show 0 instead of no data. Other sources, such as exceptions written by
+// older operator versions, only show up while they have exceptions.
 var sources = []string{SourceGSPolex, SourceChartOperator}
 
 func init() {

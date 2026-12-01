@@ -409,9 +409,9 @@ func TestUnsupportedTargetKinds(t *testing.T) {
 
 // TestTargetsMatchConditionsFormat pins the generated layout so that it stays readable in kubectl.
 func TestTargetsMatchConditionsFormat(t *testing.T) {
-	const name = `(object.metadata.?name.orValue("") != "" ? object.metadata.name : object.metadata.?generateName.orValue(""))`
-	const namespace = `object.metadata.?namespace.orValue("")`
-	const namespaceOrItself = `(object.kind == "Namespace" ? object.metadata.?name.orValue("") : object.metadata.?namespace.orValue(""))`
+	const name = `(object.?metadata.?name.orValue("") != "" ? object.metadata.name : object.?metadata.?generateName.orValue(""))`
+	const namespace = `object.?metadata.?namespace.orValue("")`
+	const namespaceOrItself = `(object.kind == "Namespace" ? object.?metadata.?name.orValue("") : object.?metadata.?namespace.orValue(""))`
 	tests := []struct {
 		name    string
 		targets []policyAPI.Target
@@ -479,7 +479,7 @@ func TestTargetsMatchConditionsFormat(t *testing.T) {
 			name:    "namespace kind compares namespaces with its name",
 			targets: []policyAPI.Target{{Kind: "Namespace", Namespaces: []string{"team-a"}, NameMatch: policyAPI.NameMatchExact}},
 			want: `object != null && (
-  (object.metadata.?name.orValue("") == "team-a" && object.kind == "Namespace")
+  (object.?metadata.?name.orValue("") == "team-a" && object.kind == "Namespace")
 )`,
 		},
 		{
@@ -487,7 +487,7 @@ func TestTargetsMatchConditionsFormat(t *testing.T) {
 			targets: []policyAPI.Target{{Kind: "Namespace", Namespaces: []string{"team-a"}}},
 			want: `object != null && (
   (
-    (object.metadata.?name.orValue("") == "team-a" && object.kind == "Namespace") ||
+    (object.?metadata.?name.orValue("") == "team-a" && object.kind == "Namespace") ||
     (` + namespace + ` == "team-a" && object.kind == "Pod")
   )
 )`,
@@ -569,19 +569,25 @@ func TestChartOperatorMatchConditions(t *testing.T) {
 // ClusterPolicy rules they come from; only the kind is compared with object.kind.
 func TestChartOperatorMatchConditionsKindFormats(t *testing.T) {
 	// arrange
-	conds := chartOperatorMatchConditions([]string{"kyverno.io/v2/PolicyException", "v1/Namespace", "Namespace", ""})
+	conds := chartOperatorMatchConditions([]string{"kyverno.io/v2/PolicyException", "v1/Namespace", "Pod/exec", ""})
 	req := map[string]any{"userInfo": map[string]any{"username": ChartOperatorUsername}, "operation": "CREATE"}
 
 	// act
-	exception := eval(t, conds, obj("PolicyException", "x", "e", ""), req)
-	namespace := eval(t, conds, obj("Namespace", "", "team-a", ""), req)
-	pod := eval(t, conds, obj("Pod", "x", "p", ""), req)
+	exception := eval(t, conds, withAPIVersion(obj("PolicyException", "x", "e", ""), "kyverno.io/v2"), req)
+	celException := eval(t, conds, withAPIVersion(obj("PolicyException", "x", "e", ""), "policies.kyverno.io/v1"), req)
+	namespace := eval(t, conds, withAPIVersion(obj("Namespace", "", "team-a", ""), "v1"), req)
+	pod := eval(t, conds, withAPIVersion(obj("Pod", "x", "p", ""), "v1"), req)
 
 	// assert
 	assert.True(t, exception, "group/version/Kind")
+	assert.False(t, celException, "the group and version are checked")
 	assert.True(t, namespace, "version/Kind")
-	assert.False(t, pod)
-	assert.Contains(t, conds[0].Expression, `object.kind in ["PolicyException", "Namespace"]`)
+	assert.False(t, pod, "a kind with a subresource is left out, not widened to the kind")
+}
+
+func TestChartOperatorMatchConditionsWithoutUsableKinds(t *testing.T) {
+	conds := chartOperatorMatchConditions([]string{"Pod/exec", ""})
+	assert.True(t, strings.HasSuffix(conds[0].Expression, "object != null && false"), conds[0].Expression)
 }
 
 // kyvernoExceptionEnv rebuilds the CEL environment Kyverno compiles ValidatingPolicy exception
