@@ -2,10 +2,15 @@
 #
 #    devctl
 #
-#    https://github.com/giantswarm/devctl/blob/19d53497d2de1bfdea8df623fc2d4c96be521bf6/pkg/gen/input/precommit/internal/file/pre-commit-config.yaml.template
+#    https://github.com/giantswarm/devctl/blob/84caccc8334479d1752d924494e76942d6ec1188/pkg/gen/input/precommit/internal/file/pre-commit-config.yaml.template
 #
 minimum_pre_commit_version: '2.17'
 default_install_hook_types: [pre-commit, commit-msg]
+# Protobuf-generated code (protoc, buf: *_pb.ts, *_pb.js, *_pb2.py,
+# *_pb2_grpc.py, *.pb.go, *_grpc.pb.go) belongs to its generator: a hook that
+# rewrote it (end-of-file-fixer, go-imports, ruff --fix) would be undone by
+# the next generation, so no hook reads it.
+exclude: "(_pb2?|\\.pb)(_grpc)?\\.[^/]+$"
 repos:
   # base hooks
   #
@@ -25,37 +30,78 @@ repos:
         # a key; gitleaks stays the scanner of record for the vendored subtree.
         exclude: "^helm/[^/]+/charts/.*"
       - id: end-of-file-fixer
-        exclude: "(.*testdata/.*|^\\.yarn/.*|^helm/[^/]+/charts/.*)"
+        exclude: "(.*testdata/.*|^\\.yarn/.*|^helm/[^/]+/charts/.*|.*.patch)"
       - id: mixed-line-ending
-        exclude: "^helm/[^/]+/charts/.*"
+        exclude: "(^helm/[^/]+/charts/.*|.*.patch)"
       - id: trailing-whitespace
-        exclude: "(.*testdata/.*|^\\.yarn/.*|^helm/[^/]+/charts/.*)"
+        exclude: "(.*testdata/.*|^\\.yarn/.*|^helm/[^/]+/charts/.*|.*.patch)"
 
   - repo: https://github.com/compilerla/conventional-pre-commit
-    rev: v4.4.0
+    rev: v4.5.0
     hooks:
       - id: conventional-pre-commit
         stages: [commit-msg]
         args: [--strict]
 
-  # Go hooks
-  - repo: https://github.com/dnephin/pre-commit-golang
-    rev: v0.5.1
+  # Go hooks run the tools on the PATH: gofmt and go from the Go toolchain,
+  # goimports and golangci-lint at the versions zz_generated.pre-commit.yaml installs.
+  # They replace the archived dnephin/pre-commit-golang and keep its behaviour.
+  - repo: local
     hooks:
       - id: go-fmt
+        name: go fmt
+        language: system
+        files: '\.go$'
+        entry: >-
+          bash -c 'command -v gofmt > /dev/null || { echo "gofmt not installed or available in the PATH, see https://go.dev/doc/install"; exit 1; };
+          out="$(gofmt -l -w "$@")"; rc=$?;
+          [ -z "$out" ] || echo "$out";
+          [ $rc -eq 0 ] && [ -z "$out" ]' --
       - id: go-mod-tidy
+        name: go mod tidy
+        language: system
+        files: '\.go$'
+        pass_filenames: false
+        entry: >-
+          bash -c 'if go mod tidy -v 2>&1 | grep -q "updates to go.mod needed"; then exit 1; fi;
+          git diff --exit-code go.* > /dev/null 2>&1;
+          if [ $? -eq 1 ]; then echo "go.mod or go.sum differs, please re-add it to your commit"; exit 1; fi' --
       - id: golangci-lint
+        name: golangci-lint
+        language: system
+        types: [go]
+        pass_filenames: false
+        entry: golangci-lint run
         args:
-          - -E=gosec
-          - -E=goconst
-          - -E=govet
-          # timeout is needed for CI
-          - --timeout=300s
+          # Let independent sessions and worktrees lint at the same time.
+          - --allow-parallel-runners
+          # No --timeout: golangci-lint v2 has none by default and a flag would
+          # override a repo's `run.timeout` in .golangci.yml, its place to set one.
           # List all issues found
           - --max-same-issues=0
           - --max-issues-per-linter=0
       - id: go-imports
+        name: go imports
+        language: system
+        files: '\.go$'
+        entry: >-
+          bash -c 'command -v goimports > /dev/null || { echo "goimports not installed or available in the PATH, see https://pkg.go.dev/golang.org/x/tools/cmd/goimports"; exit 1; };
+          out="$(goimports -l -w "$@")"; rc=$?;
+          [ -z "$out" ] || echo "$out";
+          [ $rc -eq 0 ] && [ -z "$out" ]' --
         args: [ -local, github.com/giantswarm/kyverno-policy-operator ]
+
+  # Renovate's gomod manager reads a require line's trailing comment as one
+  # word (`// indirect`); a line whose comment has more words is skipped
+  # without a PR or a dashboard entry, so the dependency silently stops being
+  # updated. The explanation goes on a comment line above the require instead.
+  - repo: local
+    hooks:
+      - id: go-mod-require-comment
+        name: "go.mod require comment is one word (Renovate skips the line otherwise; move the explanation to a comment line above it)"
+        language: pygrep
+        files: (^|/)go\.mod$
+        entry: '^\s*(require\s+)?[A-Za-z0-9][^\s,]*[./][^\s,]*\s+v[0-9]\S*\s*//\s*\S+\s+\S'
 
   # Helm chart schema for kyverno-policy-operator: verify helm/kyverno-policy-operator/values.schema.json is up to date.
   #
@@ -68,17 +114,31 @@ repos:
   # file on disk and fails the run if any hook modifies it (giantswarm/giantswarm#37267);
   # a read-only check has no resting format to fight over.
   #
-  # The `$ref` step works around a generator bug: with `noAdditionalProperties: true` it
-  # emits `additionalProperties: false` as a sibling of every bare `$ref`. Per JSON Schema
-  # 2020-12, `additionalProperties` only sees sibling `properties`/`patternProperties`
-  # -- NOT properties pulled in through `$ref` -- so it wrongly rejects every field the
-  # referenced schema defines (e.g. `helm template` fails with "additional properties
-  # 'podAntiAffinity' not allowed" for a k8s Affinity). The correct 2020-12 keyword is
-  # `unevaluatedProperties`, which DOES consider $ref-evaluated properties, but the tool
-  # cannot emit it and does not drop the bogus `additionalProperties` when annotated. So
-  # for every object that has both `$ref` and `additionalProperties: false` we drop
-  # `additionalProperties` and set `unevaluatedProperties: false`.
-  # Upstream bug: https://github.com/losisin/helm-values-schema-json/issues/317
+  # The `$ref` step repairs a JSON Schema 2020-12 defect: `additionalProperties: false` as
+  # a sibling of a `$ref`. `additionalProperties` only sees sibling
+  # `properties`/`patternProperties` -- NOT properties pulled in through `$ref` -- so such
+  # a node rejects every field the referenced schema defines (e.g. `helm template` fails
+  # with "additional properties 'podAntiAffinity' not allowed" for a k8s Affinity). The
+  # correct keyword is `unevaluatedProperties`, which DOES consider $ref-evaluated
+  # properties. So for every object that has both `$ref` and `additionalProperties: false`
+  # we drop `additionalProperties` and set `unevaluatedProperties: false`.
+  #
+  # The generator itself no longer produces this. It did until v2.6.0, which shipped
+  # https://github.com/losisin/helm-values-schema-json/pull/378 (fixing #317): at draft
+  # 2019 or later, with `noAdditionalProperties: true`, it now closes applicator-bearing
+  # nodes with `unevaluatedProperties` instead. devctl sets `draft: 2020`, so that holds
+  # here. Under v2.6.0 the step is a no-op on generated output -- measured over every
+  # repository that DECLARES the `helmchart` pre-commit flavour. The hook reaches more
+  # repositories than that: `helmchart` is also the default flavour for any repository
+  # with a `helm/` directory, so re-measure over those too before you act on the number.
+  #
+  # It stays for schemas the generator BUNDLES rather than generates. `bundle: true`
+  # inlines a `# @schema $ref: <file>` target verbatim, defect included, and the tool
+  # cannot be expected to rewrite third-party content. One repo depends on this today:
+  # security-profiles-operator-app vendors the upstream chart's own `values.schema.json`,
+  # whose `daemon.tolerations` items close a `$ref`ed k8s Toleration with
+  # `additionalProperties: false` and so reject `value` and `tolerationSeconds`.
+  # Before removing this step, re-run that measurement -- do not assume it is dead.
   #
   # BOTH binaries are installed and pinned by the hook itself (`additional_dependencies`,
   # hence `language: golang`), at the exact versions devctl's own go.mod requires (stamped
@@ -97,7 +157,7 @@ repos:
       - id: helm-schema-kyverno-policy-operator
         name: "verify helm/kyverno-policy-operator/values.schema.json is up to date"
         language: golang
-        additional_dependencies: ['github.com/giantswarm/schemalint/v2@v2.6.3', 'github.com/losisin/helm-values-schema-json/v2@v2.6.0']
+        additional_dependencies: ['github.com/giantswarm/schemalint/v2@v2.6.3', 'github.com/losisin/helm-values-schema-json/v2@v2.6.1']
         files: ^helm/kyverno-policy-operator/(values\.yaml|\.schema\.yaml|values\.schema\.json|zz_generated\.app-platform\.values\.yaml)$
         pass_filenames: false
         require_serial: true
@@ -111,7 +171,7 @@ repos:
             python3 -c 'import json,sys; h=lambda o: {**{k:v for k,v in o.items() if k!="additionalProperties"},"unevaluatedProperties":False} if ("$ref" in o and o.get("additionalProperties") is False) else o; p=sys.argv[1]; f=open(p,encoding="utf-8"); d=json.load(f,object_hook=h); f.close(); f=open(p,"w",encoding="utf-8"); json.dump(d,f); f.close()' "$tmp"
             schemalint normalize "$tmp" -o "$tmp" --force
             if ! diff -u helm/kyverno-policy-operator/values.schema.json "$tmp"; then
-              echo "helm/kyverno-policy-operator/values.schema.json is out of date -- run 'devctl gen precommit' and commit the result" >&2
+              printf '%s\n' "helm/kyverno-policy-operator/values.schema.json is out of date; run from the repository root and commit the result:" 'devctl gen precommit --language='"'"'go'"'"' --repo-name='"'"'github.com/giantswarm/kyverno-policy-operator'"'"' --flavors='"'"'helmchart'"'"' --k8s-schema-version='"'"'v1.33.1'"'"'' >&2
               exit 1
             fi
   - repo: https://github.com/giantswarm/schemalint
@@ -121,10 +181,19 @@ repos:
         pass_filenames: false
         args:
           - helm/kyverno-policy-operator/values.schema.json
+  # helm-docs finds every chart below helm/, the vendored subcharts under
+  # helm/<chart>/charts/ included; --chart-to-generate limits the README it
+  # writes to the repo's own charts, so the vendored subtree stays untouched
+  # like it does for the base hooks above.
   - repo: https://github.com/norwoodj/helm-docs
     rev: "v1.14.2"
     hooks:
       - id: helm-docs
+        # The upstream script hook uses helm-docs from PATH. Build this rev
+        # in pre-commit's isolated Go environment so local and CI runs agree.
+        language: golang
+        entry: helm-docs
         args:
           - --chart-search-root=helm
+          - --chart-to-generate=helm/kyverno-policy-operator
           - --sort-values-order=file
