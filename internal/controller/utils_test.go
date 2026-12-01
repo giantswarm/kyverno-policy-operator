@@ -70,7 +70,7 @@ func TestUnorderedEqual(t *testing.T) {
 }
 
 // Every ClusterPolicy event, including a status.autogen update, enqueues the gspolexes that name it.
-func TestGspolexesForClusterPolicy(t *testing.T) {
+func TestGspolexesForPolicy(t *testing.T) {
 	gspolex := func(name string, policies ...string) *policyAPI.PolicyException {
 		return &policyAPI.PolicyException{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "policy-exceptions"},
@@ -90,7 +90,7 @@ func TestGspolexesForClusterPolicy(t *testing.T) {
 
 	clusterPolicy := &kyvernov1.ClusterPolicy{ObjectMeta: metav1.ObjectMeta{Name: "disallow-privileged"}}
 	clusterPolicy.Status.Autogen.Rules = []kyvernov1.Rule{{Name: "autogen-restrict"}}
-	got := r.gspolexesForClusterPolicy(context.Background(), clusterPolicy)
+	got := r.gspolexesForPolicy(context.Background(), clusterPolicy)
 	want := []reconcile.Request{
 		{NamespacedName: types.NamespacedName{Namespace: "policy-exceptions", Name: "a"}},
 		{NamespacedName: types.NamespacedName{Namespace: "policy-exceptions", Name: "c"}},
@@ -98,8 +98,14 @@ func TestGspolexesForClusterPolicy(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
-	if got := r.gspolexesForClusterPolicy(context.Background(), &kyvernov1.ClusterPolicy{ObjectMeta: metav1.ObjectMeta{Name: "unused"}}); len(got) != 0 {
+	if got := r.gspolexesForPolicy(context.Background(), &kyvernov1.ClusterPolicy{ObjectMeta: metav1.ObjectMeta{Name: "unused"}}); len(got) != 0 {
 		t.Errorf("got %v for a ClusterPolicy no gspolex names", got)
+	}
+	if got := r.gspolexesForPolicy(context.Background(), &policiesv1.MutatingPolicy{ObjectMeta: metav1.ObjectMeta{Name: "require-labels"}}); !reflect.DeepEqual(got, []reconcile.Request{
+		{NamespacedName: types.NamespacedName{Namespace: "policy-exceptions", Name: "b"}},
+		{NamespacedName: types.NamespacedName{Namespace: "policy-exceptions", Name: "c"}},
+	}) {
+		t.Errorf("got %v for a MutatingPolicy", got)
 	}
 }
 

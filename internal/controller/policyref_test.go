@@ -18,9 +18,13 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	policiesv1 "github.com/kyverno/api/api/policies.kyverno.io/v1"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -85,4 +89,50 @@ func TestResolvePolicyRefs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestServedCELPolicyKinds(t *testing.T) {
+	gv := schema.GroupVersion(policiesv1.GroupVersion)
+	tests := []struct {
+		name  string
+		kinds []schema.GroupVersionKind
+		want  []string
+	}{
+		{"all served", []schema.GroupVersionKind{gv.WithKind("ValidatingPolicy"), gv.WithKind("MutatingPolicy"), gv.WithKind("ImageValidatingPolicy")}, []string{"ValidatingPolicy", "MutatingPolicy", "ImageValidatingPolicy"}},
+		{"MutatingPolicy CRD missing", []schema.GroupVersionKind{gv.WithKind("ValidatingPolicy"), gv.WithKind("ImageValidatingPolicy")}, []string{"ValidatingPolicy", "ImageValidatingPolicy"}},
+		{"MutatingPolicy only in an older version", []schema.GroupVersionKind{gv.WithKind("ValidatingPolicy"), {Group: gv.Group, Version: "v1alpha1", Kind: "MutatingPolicy"}}, []string{"ValidatingPolicy"}},
+		{"none served", nil, []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// arrange
+			mapper := meta.NewDefaultRESTMapper(nil)
+			for _, gvk := range tt.kinds {
+				mapper.Add(gvk, meta.RESTScopeRoot)
+			}
+
+			// act
+			got, err := servedCELPolicyKinds(mapper)
+
+			// assert
+			require.NoError(t, err)
+			kinds := []string{}
+			for _, k := range got {
+				kinds = append(kinds, k.kind)
+			}
+			assert.Equal(t, tt.want, kinds)
+		})
+	}
+}
+
+// A discovery error is returned instead of being taken for a missing CRD.
+func TestServedCELPolicyKindsDiscoveryFails(t *testing.T) {
+	// arrange
+	errDiscovery := errors.New("discovery timed out")
+
+	// act
+	_, err := servedCELPolicyKinds(failingMapper{err: errDiscovery})
+
+	// assert
+	require.ErrorIs(t, err, errDiscovery)
 }

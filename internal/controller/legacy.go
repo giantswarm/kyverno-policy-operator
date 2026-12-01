@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"slices"
 
 	policyAPI "github.com/giantswarm/policy-api/api/v1alpha1"
 	kyvernov1 "github.com/kyverno/kyverno/api/kyverno/v1"
@@ -15,7 +14,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
 // LegacyMode decides how KPO treats kyverno.io/v2 PolicyExceptions.
@@ -166,24 +164,4 @@ func findException(exceptions []kyvernov2.Exception, policyName string) (kyverno
 		}
 	}
 	return kyvernov2.Exception{}, false
-}
-
-// gspolexesForClusterPolicy lists the gspolexes that name a ClusterPolicy, so that any change to it,
-// including its status.autogen rules or its deletion, refreshes their legacy exceptions.
-func (r *PolicyExceptionReconciler) gspolexesForClusterPolicy(ctx context.Context, clusterPolicy client.Object) []reconcile.Request {
-	logger := log.FromContext(ctx).WithValues("clusterpolicy", clusterPolicy.GetName())
-
-	var gspolexes policyAPI.PolicyExceptionList
-	if err := r.List(ctx, &gspolexes); err != nil {
-		logger.Error(err, "failed to list gspolexes for ClusterPolicy")
-		return nil
-	}
-	var requests []reconcile.Request
-	for _, gspolex := range gspolexes.Items {
-		if slices.Contains(gspolex.Spec.Policies, clusterPolicy.GetName()) {
-			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&gspolex)})
-		}
-	}
-	logger.V(1).Info("gspolexes naming the ClusterPolicy", "count", len(requests))
-	return requests
 }

@@ -18,22 +18,29 @@ package controller
 
 import (
 	"context"
+	"slices"
 
+	policyAPI "github.com/giantswarm/policy-api/api/v1alpha1"
 	policieskyvernoio "github.com/kyverno/api/api/policies.kyverno.io"
 	policiesv1 "github.com/kyverno/api/api/policies.kyverno.io/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
-// celPolicyKinds are the cluster-scoped CEL policy kinds a gspolex policy name can refer to.
-var celPolicyKinds = []struct {
+// celPolicyKind is a cluster-scoped CEL policy kind a gspolex policy name can refer to.
+type celPolicyKind struct {
 	kind string
 	new  func() client.Object
-}{
+}
+
+// celPolicyKinds are the cluster-scoped CEL policy kinds a gspolex policy name can refer to.
+var celPolicyKinds = []celPolicyKind{
 	{policieskyvernoio.ValidatingPolicyKind, func() client.Object { return &policiesv1.ValidatingPolicy{} }},
 	{"MutatingPolicy", func() client.Object { return &policiesv1.MutatingPolicy{} }},
 	{policieskyvernoio.ImageValidatingPolicyKind, func() client.Object { return &policiesv1.ImageValidatingPolicy{} }},
@@ -69,4 +76,41 @@ func resolvePolicyRefs(ctx context.Context, c client.Reader, name string) ([]pol
 	}
 	logger.V(1).Info("policy name resolved to CEL policy kinds", "policy", name, "kinds", kinds)
 	return refs, true, nil
+}
+
+// servedCELPolicyKinds returns the CEL policy kinds the API server serves in the version KPO reads,
+// so that KPO starts and runs without the CRD of any of them.
+func servedCELPolicyKinds(mapper meta.RESTMapper) ([]celPolicyKind, error) {
+	var served []celPolicyKind
+	for _, k := range celPolicyKinds {
+		if _, err := mapper.RESTMapping(schema.GroupKind{Group: policiesv1.GroupVersion.Group, Kind: k.kind}, policiesv1.GroupVersion.Version); err != nil {
+			if meta.IsNoMatchError(err) {
+				continue
+			}
+			return nil, err
+		}
+		served = append(served, k)
+	}
+	return served, nil
+}
+
+// gspolexesForPolicy lists the gspolexes that name a policy. A ClusterPolicy change, including its
+// status.autogen rules or its deletion, refreshes their legacy exceptions; a CEL policy that is
+// created or deleted refreshes their CEL exception and status.
+func (r *PolicyExceptionReconciler) gspolexesForPolicy(ctx context.Context, policy client.Object) []reconcile.Request {
+	logger := log.FromContext(ctx).WithValues("policy", policy.GetName(), "kind", policy.GetObjectKind().GroupVersionKind().Kind)
+
+	var gspolexes policyAPI.PolicyExceptionList
+	if err := r.List(ctx, &gspolexes); err != nil {
+		logger.Error(err, "failed to list gspolexes for policy")
+		return nil
+	}
+	var requests []reconcile.Request
+	for _, gspolex := range gspolexes.Items {
+		if slices.Contains(gspolex.Spec.Policies, policy.GetName()) {
+			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&gspolex)})
+		}
+	}
+	logger.V(1).Info("gspolexes naming the policy", "count", len(requests))
+	return requests
 }

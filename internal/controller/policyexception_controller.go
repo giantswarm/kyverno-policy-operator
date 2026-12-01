@@ -32,8 +32,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	"github.com/giantswarm/kyverno-policy-operator/internal/utils"
 )
@@ -144,7 +146,19 @@ func (r *PolicyExceptionReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if PlanStartup(r.LegacyMode, false, nil).LegacyWatches {
 		// No predicate: status.autogen changes do not bump the ClusterPolicy's generation.
 		b = b.Owns(&kyvernov2.PolicyException{}).
-			Watches(&kyvernov1.ClusterPolicy{}, handler.EnqueueRequestsFromMapFunc(r.gspolexesForClusterPolicy))
+			Watches(&kyvernov1.ClusterPolicy{}, handler.EnqueueRequestsFromMapFunc(r.gspolexesForPolicy))
 	}
+	kinds, err := servedCELPolicyKinds(mgr.GetRESTMapper())
+	if err != nil {
+		return err
+	}
+	// Only whether a CEL policy exists matters, so updates are ignored.
+	existence := predicate.Funcs{UpdateFunc: func(event.UpdateEvent) bool { return false }}
+	watched := make([]string, 0, len(kinds))
+	for _, k := range kinds {
+		b = b.Watches(k.new(), handler.EnqueueRequestsFromMapFunc(r.gspolexesForPolicy), builder.WithPredicates(existence))
+		watched = append(watched, k.kind)
+	}
+	mgr.GetLogger().Info("watching CEL policy kinds; kinds the API server does not serve are not watched until a restart", "kinds", watched)
 	return b.Complete(r)
 }
