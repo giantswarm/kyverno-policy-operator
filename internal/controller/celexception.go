@@ -27,12 +27,11 @@ const objectNamespace = `(object.kind == "Namespace" ? object.metadata.?name.orV
 // translateTargetsToMatchConditions turns gspolex targets into one CEL match condition that is true
 // when any target matches, with one target per line. A null object (DELETE) never matches, and no
 // targets match nothing: an exception without match conditions would exempt every resource.
-// Targets with a subresource kind are left out, see unsupportedTargetKinds. A bridge, a gspolex
-// migrated by exception-recommender, matches every target as nameMatch Exact.
-func translateTargetsToMatchConditions(targets []policyAPI.Target, bridge bool) []admissionregistrationv1.MatchCondition {
+// Targets with a subresource kind are left out, see unsupportedTargetKinds.
+func translateTargetsToMatchConditions(targets []policyAPI.Target) []admissionregistrationv1.MatchCondition {
 	parts := make([]string, 0, len(targets))
 	for _, target := range targets {
-		if expression, ok := targetExpression(target, bridge); ok {
+		if expression, ok := targetExpression(target); ok {
 			parts = append(parts, expression)
 		}
 	}
@@ -48,7 +47,7 @@ func translateTargetsToMatchConditions(targets []policyAPI.Target, bridge bool) 
 func unsupportedTargetKinds(targets []policyAPI.Target) []string {
 	var kinds []string
 	for _, target := range targets {
-		if _, ok := targetExpression(target, false); !ok {
+		if _, ok := targetExpression(target); !ok {
 			kinds = append(kinds, target.Kind)
 		}
 	}
@@ -62,12 +61,12 @@ func unsupportedTargetKinds(targets []policyAPI.Target) []string {
 // kind. The kind uses Kyverno's format: "Kind", "version/Kind" or "group/version/Kind", each part
 // may be a wildcard, and "*" is any kind. Missing namespaces or names match any. It reports false
 // for a kind it cannot express.
-func targetExpression(target policyAPI.Target, bridge bool) (string, bool) {
+func targetExpression(target policyAPI.Target) (string, bool) {
 	group, version, kind, subresource := kubeutils.ParseKindSelector(target.Kind)
 	if kind == "" || subresource != "" {
 		return "", false
 	}
-	exact := bridge || target.NameMatch == policyAPI.NameMatchExact
+	exact := target.NameMatch == policyAPI.NameMatchExact
 	names := target.Names
 	if !exact {
 		names = formatNames(names)

@@ -108,14 +108,6 @@ func managedLegacyException() *kyvernov2.PolicyException {
 	}
 }
 
-// migratedGSPolex is the test gspolex as exception-recommender writes it.
-func migratedGSPolex() *policyAPI.PolicyException {
-	g := testGSPolex()
-	g.Labels = map[string]string{ManagedBy: SourceExceptionRecommender}
-	g.Annotations = map[string]string{AnnotationMigratedFrom: "team-a/app"}
-	return g
-}
-
 // When a lookup or a delete fails, reconcileLegacy returns the error, counts it, and leaves the
 // existing legacy exception as it was: a missing entry would stop exempting that policy.
 func TestReconcileLegacyErrors(t *testing.T) {
@@ -130,7 +122,6 @@ func TestReconcileLegacyErrors(t *testing.T) {
 		{"ClusterPolicy lookup fails", LegacyWrite, testGSPolex, failGet[*kyvernov1.ClusterPolicy](errAPI), "lookup_failed"},
 		{"existing legacy exception lookup fails", LegacyWrite, testGSPolex, failGet[*kyvernov2.PolicyException](errAPI), "lookup_failed"},
 		{"delete fails with legacy exceptions switched off", LegacyCleanup, testGSPolex, failDelete[*kyvernov2.PolicyException](errAPI), "delete_failed"},
-		{"delete fails for a migrated gspolex", LegacyWrite, migratedGSPolex, failDelete[*kyvernov2.PolicyException](errAPI), "delete_failed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

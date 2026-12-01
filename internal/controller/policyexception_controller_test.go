@@ -269,28 +269,18 @@ var _ = Describe("Converting GSPolicyException to Kyverno Policy Exception", fun
 		})
 	})
 
-	Context("When the gspolex was migrated by exception-recommender", func() {
-		It("does not write a legacy exception", func() {
+	Context("When the gspolex is managed by another tool", func() {
+		It("writes the legacy exception and uses the managed-by label as the CEL exception's source", func() {
 			gsPolicyException.Annotations = map[string]string{"policy.giantswarm.io/migrated-from": "team-a/foo"}
 			gsPolicyException.Labels = map[string]string{"app.kubernetes.io/managed-by": "exception-recommender"}
-			Expect(k8sClient.Update(ctx, &gsPolicyException)).To(Succeed())
-			_, err := r.Reconcile(ctx, req)
-			Expect(err).NotTo(HaveOccurred())
-			err = k8sClient.Get(ctx, req.NamespacedName, &kyvernov2.PolicyException{})
-			Expect(apierrors.IsNotFound(err)).To(BeTrue())
-		})
-	})
-
-	Context("When the gspolex has the migrated-from annotation but not exception-recommender's label", func() {
-		It("writes the legacy exception and marks the CEL exception as gspolex", func() {
-			gsPolicyException.Annotations = map[string]string{"policy.giantswarm.io/migrated-from": "team-a/foo"}
 			Expect(k8sClient.Update(ctx, &gsPolicyException)).To(Succeed())
 			_, err := r.Reconcile(ctx, req)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(k8sClient.Get(ctx, req.NamespacedName, &kyvernov2.PolicyException{})).To(Succeed())
 			var celException policiesv1.PolicyException
 			Expect(k8sClient.Get(ctx, req.NamespacedName, &celException)).To(Succeed())
-			Expect(celException.Labels).To(HaveKeyWithValue("policy.giantswarm.io/source", "gspolex"))
+			Expect(celException.Labels).To(HaveKeyWithValue("policy.giantswarm.io/source", "exception-recommender"))
+			Expect(celException.Annotations).NotTo(HaveKey("policy.giantswarm.io/migrated-from"))
 		})
 	})
 
@@ -349,17 +339,6 @@ var _ = Describe("Converting GSPolicyException to Kyverno Policy Exception", fun
 			Expect(k8sClient.Get(ctx, req.NamespacedName, &celException)).To(Succeed())
 			Expect(celException.Spec.PolicyRefs).To(ConsistOf(policiesv1.PolicyRef{Name: "disallow-privileged-containers", Kind: "ValidatingPolicy"}))
 			Expect(celException.Annotations).To(HaveKeyWithValue("policy.giantswarm.io/unresolved-policies", "disallow-privileged-containers"))
-		})
-
-		It("marks exceptions migrated by exception-recommender", func() {
-			gsPolicyException.Annotations = map[string]string{"policy.giantswarm.io/migrated-from": "team-a/foo"}
-			gsPolicyException.Labels = map[string]string{"app.kubernetes.io/managed-by": "exception-recommender"}
-			Expect(k8sClient.Update(ctx, &gsPolicyException)).To(Succeed())
-			_, err := r.Reconcile(ctx, req)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(k8sClient.Get(ctx, req.NamespacedName, &celException)).To(Succeed())
-			Expect(celException.Labels).To(HaveKeyWithValue("policy.giantswarm.io/source", "exception-recommender"))
-			Expect(celException.Annotations).To(HaveKeyWithValue("policy.giantswarm.io/migrated-from", "team-a/foo"))
 		})
 
 		It("matches nothing when the gspolex has no targets", func() {

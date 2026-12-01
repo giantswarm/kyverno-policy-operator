@@ -25,27 +25,21 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
-func TestIsMigrated(t *testing.T) {
-	annotation := map[string]string{AnnotationMigratedFrom: "team-a/foo"}
-	label := map[string]string{ManagedBy: "exception-recommender"}
+func TestSourceOf(t *testing.T) {
 	tests := []struct {
-		name        string
-		annotations map[string]string
-		labels      map[string]string
-		want        bool
+		name   string
+		labels map[string]string
+		want   string
 	}{
-		{"annotation and label", annotation, label, true},
-		{"annotation only", annotation, nil, false},
-		{"label only", nil, label, false},
-		{"annotation and another managed-by", annotation, map[string]string{ManagedBy: "flux"}, false},
-		{"neither", nil, nil, false},
+		{"managed-by label", map[string]string{ManagedBy: "exception-recommender"}, "exception-recommender"},
+		{"another managed-by", map[string]string{ManagedBy: "flux"}, "flux"},
+		{"empty managed-by", map[string]string{ManagedBy: ""}, SourceGSPolex},
+		{"no labels", nil, SourceGSPolex},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := &policyAPI.PolicyException{ObjectMeta: metav1.ObjectMeta{Annotations: tt.annotations, Labels: tt.labels}}
-			if got := isMigrated(p); got != tt.want {
-				t.Errorf("got %v, want %v", got, tt.want)
-			}
+			p := &policyAPI.PolicyException{ObjectMeta: metav1.ObjectMeta{Labels: tt.labels}}
+			assert.Equal(t, tt.want, sourceOf(p))
 		})
 	}
 }

@@ -185,8 +185,8 @@ func TestTargetsMatchConditions(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := eval(t, translateTargetsToMatchConditions(tt.targets, false), tt.object, nil); got != tt.want {
-				t.Errorf("got %v, want %v; expression: %s", got, tt.want, translateTargetsToMatchConditions(tt.targets, false)[0].Expression)
+			if got := eval(t, translateTargetsToMatchConditions(tt.targets), tt.object, nil); got != tt.want {
+				t.Errorf("got %v, want %v; expression: %s", got, tt.want, translateTargetsToMatchConditions(tt.targets)[0].Expression)
 			}
 		})
 	}
@@ -233,7 +233,7 @@ func TestExactNameMatch(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// arrange
-			conds := translateTargetsToMatchConditions(tt.targets, false)
+			conds := translateTargetsToMatchConditions(tt.targets)
 
 			// act
 			got := eval(t, conds, tt.object, nil)
@@ -294,7 +294,7 @@ func TestNameMatchLegacyAndCELAgree(t *testing.T) {
 			targets := []policyAPI.Target{tt.target}
 
 			// act
-			conds := translateTargetsToMatchConditions(targets, false)
+			conds := translateTargetsToMatchConditions(targets)
 			legacy := translateTargetsToResourceFilters(targets)[0]
 
 			// assert
@@ -325,7 +325,7 @@ func TestLossyTranslations(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			targets := []policyAPI.Target{tt.target}
-			if got := eval(t, translateTargetsToMatchConditions(targets, false), tt.object, nil); got {
+			if got := eval(t, translateTargetsToMatchConditions(targets), tt.object, nil); got {
 				t.Errorf("the CEL exception exempts %v", tt.object)
 			}
 			legacy := translateTargetsToResourceFilters(targets)[0]
@@ -347,7 +347,7 @@ func TestGroupVersionKindTargetDerivesReplicaSetsOnlyInCEL(t *testing.T) {
 	replicaSet := withAPIVersion(obj("ReplicaSet", "x", "web-5d4f8", ""), "apps/v1")
 
 	// act
-	cel := eval(t, translateTargetsToMatchConditions(targets, false), replicaSet, nil)
+	cel := eval(t, translateTargetsToMatchConditions(targets), replicaSet, nil)
 	legacy := translateTargetsToResourceFilters(targets)[0]
 
 	// assert
@@ -370,7 +370,6 @@ func TestTargetsMatchConditionsFormat(t *testing.T) {
 	tests := []struct {
 		name    string
 		targets []policyAPI.Target
-		bridge  bool
 		want    string
 	}{
 		{
@@ -432,27 +431,10 @@ func TestTargetsMatchConditionsFormat(t *testing.T) {
 )`,
 		},
 		{
-			name:    "bridge pod",
-			targets: []policyAPI.Target{{Kind: "Pod", Names: []string{"debug", "debug-*"}}},
-			bridge:  true,
+			name:    "exact pod",
+			targets: []policyAPI.Target{{Kind: "Pod", Names: []string{"debug", "debug-*"}, NameMatch: policyAPI.NameMatchExact}},
 			want: `object != null && (
   (object.kind == "Pod" && (` + name + ` == "debug" || ` + name + `.startsWith("debug-")))
-)`,
-		},
-		{
-			name:    "bridge",
-			targets: []policyAPI.Target{{Kind: "Deployment", Names: []string{"web"}}},
-			bridge:  true,
-			want: `object != null && (
-  (object.kind == "Deployment" && ` + name + ` == "web")
-)`,
-		},
-		{
-			name:    "bridge pod",
-			targets: []policyAPI.Target{{Kind: "Pod", Names: []string{"web"}}},
-			bridge:  true,
-			want: `object != null && (
-  (object.kind == "Pod" && ` + name + ` == "web")
 )`,
 		},
 		{
@@ -470,7 +452,7 @@ func TestTargetsMatchConditionsFormat(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := translateTargetsToMatchConditions(tt.targets, tt.bridge)[0].Expression
+			got := translateTargetsToMatchConditions(tt.targets)[0].Expression
 			if got != tt.want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
 			}
@@ -561,11 +543,12 @@ func TestChartOperatorMatchConditionsWithoutRequestInKyvernoEnv(t *testing.T) {
 func TestMatchConditionsCompileInKyvernoEnv(t *testing.T) {
 	env := kyvernoExceptionEnv(t)
 	for name, conds := range map[string][]admissionregistrationv1.MatchCondition{
-		"targets":        translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Deployment", Namespaces: []string{"default", "team-*"}, Names: []string{"a", "b-*", "c?d"}}}, false),
-		"namespaces":     translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Namespace", Namespaces: []string{"team-a", "team-*"}}}, false),
-		"kind formats":   translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "apps/v1/Deployment"}, {Kind: "v1/Pod"}, {Kind: "/v*/Pod"}, {Kind: "*"}, {Kind: "Deploy*"}}, false),
-		"escaping":       translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Deployment", Namespaces: []string{`n"s\`}, Names: []string{`a"b\c`, `a"b\?`}}, {Kind: "Pod", Names: []string{`a"b\`}}}, false),
-		"no targets":     translateTargetsToMatchConditions(nil, false),
+		"targets":        translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Deployment", Namespaces: []string{"default", "team-*"}, Names: []string{"a", "b-*", "c?d"}}}),
+		"namespaces":     translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Namespace", Namespaces: []string{"team-a", "team-*"}}}),
+		"kind formats":   translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "apps/v1/Deployment"}, {Kind: "v1/Pod"}, {Kind: "/v*/Pod"}, {Kind: "*"}, {Kind: "Deploy*"}}),
+		"exact":          translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Pod", Namespaces: []string{"default"}, Names: []string{"a", "b-*", "c?d"}, NameMatch: policyAPI.NameMatchExact}}),
+		"escaping":       translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Deployment", Namespaces: []string{`n"s\`}, Names: []string{`a"b\c`, `a"b\?`}}, {Kind: "Pod", Names: []string{`a"b\`}}}),
+		"no targets":     translateTargetsToMatchConditions(nil),
 		"chart-operator": chartOperatorMatchConditions([]string{"Namespace"}),
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -35,10 +35,6 @@ func (r *PolicyExceptionReconciler) reconcileCEL(ctx context.Context, gspolex *p
 		logger.V(1).Info("unresolved policy names", "policies", unresolved)
 	}
 	targets := dropEmptyNames(logger, gspolex.Spec.Targets)
-	bridge := isMigrated(gspolex)
-	if bridge {
-		logger.V(1).Info("gspolex migrated by exception-recommender, matching only the kinds its targets list")
-	}
 	if unsupported := unsupportedTargetKinds(targets); len(unsupported) > 0 {
 		logger.V(1).Info("target kinds a CEL exception cannot express are left out", "kinds", unsupported)
 	}
@@ -57,13 +53,12 @@ func (r *PolicyExceptionReconciler) reconcileCEL(ctx context.Context, gspolex *p
 			return err
 		}
 		setManagedLabels(&celException, sourceOf(gspolex))
-		setAnnotation(&celException, AnnotationMigratedFrom, gspolex.Annotations[AnnotationMigratedFrom])
 		setAnnotation(&celException, AnnotationUnresolvedPolicies, strings.Join(unresolved, ","))
 		if err := controllerutil.SetControllerReference(gspolex, &celException, r.Scheme); err != nil {
 			return err
 		}
 		celException.Spec.PolicyRefs = refs
-		celException.Spec.MatchConditions = translateTargetsToMatchConditions(targets, bridge)
+		celException.Spec.MatchConditions = translateTargetsToMatchConditions(targets)
 		return nil
 	})
 	if err != nil {

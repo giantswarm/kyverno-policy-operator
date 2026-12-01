@@ -23,9 +23,10 @@ var GenerationErrors = prometheus.NewCounterVec(prometheus.CounterOpts{
 	Help: "Errors writing or deleting generated Kyverno PolicyExceptions.",
 }, []string{"api", "reason"})
 
-// sources are the policy.giantswarm.io/source values. The gauges report 0 for each one they
-// counted and found none of, so dashboards show 0 instead of no data.
-var sources = []string{SourceGSPolex, SourceExceptionRecommender, SourceChartOperator}
+// sources are the policy.giantswarm.io/source values the gauges always report, with 0 when they
+// found none, so dashboards show 0 instead of no data. Other sources, taken from a gspolex's
+// managed-by label, only show up while they have exceptions.
+var sources = []string{SourceGSPolex, SourceChartOperator}
 
 func init() {
 	// Start every error series at 0, so increase() and rate() show 0 instead of no data.

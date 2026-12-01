@@ -34,9 +34,7 @@ const (
 
 	LabelSource                  = "policy.giantswarm.io/source"
 	SourceGSPolex                = "gspolex"
-	SourceExceptionRecommender   = "exception-recommender"
 	SourceChartOperator          = "chart-operator"
-	AnnotationMigratedFrom       = "policy.giantswarm.io/migrated-from"
 	AnnotationUnresolvedPolicies = "policy.giantswarm.io/unresolved-policies"
 )
 
@@ -77,17 +75,11 @@ func setAnnotation(obj metav1.Object, key, value string) {
 	obj.SetAnnotations(annotations)
 }
 
-// isMigrated reports whether exception-recommender created this gspolex from a legacy PolicyException:
-// it carries the migrated-from annotation and exception-recommender's managed-by label.
-func isMigrated(p *policyAPI.PolicyException) bool {
-	_, ok := p.Annotations[AnnotationMigratedFrom]
-	return ok && p.Labels[ManagedBy] == SourceExceptionRecommender
-}
-
-// sourceOf reports the policy.giantswarm.io/source value for an exception generated from p.
+// sourceOf reports the policy.giantswarm.io/source value for a CEL exception generated from p: the
+// gspolex's app.kubernetes.io/managed-by label, or "gspolex" without one.
 func sourceOf(p *policyAPI.PolicyException) string {
-	if isMigrated(p) {
-		return SourceExceptionRecommender
+	if source := p.Labels[ManagedBy]; source != "" {
+		return source
 	}
 	return SourceGSPolex
 }

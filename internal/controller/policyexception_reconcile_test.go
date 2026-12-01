@@ -201,41 +201,37 @@ func TestReconcileErrors(t *testing.T) {
 	}
 }
 
-// A bridge's CEL exception covers only the kinds its targets list; any other gspolex's also covers
-// the pods of a Deployment target.
-func TestReconcileCELBridge(t *testing.T) {
+// A gspolex's CEL exception is labelled with the gspolex's managed-by label as its source, and
+// carries none of the gspolex's annotations.
+func TestReconcileCELSource(t *testing.T) {
 	ctx := context.Background()
-	pod := obj("Pod", "team-a", "", "app-5d4f8-")
 	tests := []struct {
-		name        string
-		annotations map[string]string
-		labels      map[string]string
-		wantPod     bool
+		name   string
+		labels map[string]string
+		want   string
 	}{
-		{"bridge", map[string]string{AnnotationMigratedFrom: "team-a/app"}, map[string]string{ManagedBy: "exception-recommender"}, false},
-		{"annotation without exception-recommender's label", map[string]string{AnnotationMigratedFrom: "team-a/app"}, nil, true},
+		{"managed by exception-recommender", map[string]string{ManagedBy: "exception-recommender"}, "exception-recommender"},
+		{"without managed-by", nil, SourceGSPolex},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// arrange
 			s := newScheme(t, policyAPI.AddToScheme, policiesv1.Install)
 			gspolex := testGSPolex()
-			gspolex.Annotations = tt.annotations
 			gspolex.Labels = tt.labels
-			c := fake.NewClientBuilder().WithScheme(s).WithObjects(gspolex).Build()
+			gspolex.Annotations = map[string]string{"policy.giantswarm.io/migrated-from": "team-a/app"}
+			c := fake.NewClientBuilder().WithScheme(s).WithObjects(gspolex).WithStatusSubresource(gspolex).Build()
 			r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespace: "policy-exceptions", MaxJitterPercent: 10, LegacyMode: LegacyAbsent}
-			if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(gspolex)}); err != nil {
-				t.Fatal(err)
-			}
+
+			// act
+			_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(gspolex)})
+
+			// assert
+			require.NoError(t, err)
 			var cel policiesv1.PolicyException
-			if err := c.Get(ctx, client.ObjectKeyFromObject(gspolex), &cel); err != nil {
-				t.Fatal(err)
-			}
-			if got := eval(t, cel.Spec.MatchConditions, obj("Deployment", "team-a", "app", ""), nil); !got {
-				t.Error("the CEL exception does not match the target Deployment")
-			}
-			if got := eval(t, cel.Spec.MatchConditions, pod, nil); got != tt.wantPod {
-				t.Errorf("matches the Deployment's pod: got %v, want %v", got, tt.wantPod)
-			}
+			require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(gspolex), &cel))
+			assert.Equal(t, tt.want, cel.Labels[LabelSource])
+			assert.NotContains(t, cel.Annotations, "policy.giantswarm.io/migrated-from")
 		})
 	}
 }
