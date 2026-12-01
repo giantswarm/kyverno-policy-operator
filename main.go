@@ -74,7 +74,7 @@ func main() {
 	var chartOperatorExceptionKinds []string
 	var maxJitterPercent int
 	var legacyExceptions bool
-	policyCache := make(map[string]kyvernov1.ClusterPolicy)
+	policyCache := controller.NewPolicyCache()
 
 	// Flags
 	flag.StringVar(&destinationNamespace, "destination-namespace", "", "The namespace where the Kyverno PolicyExceptions will be created. Defaults to GS PolicyException namespace.")

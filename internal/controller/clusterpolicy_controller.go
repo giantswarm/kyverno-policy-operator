@@ -46,7 +46,7 @@ type ClusterPolicyReconciler struct {
 	Scheme                      *runtime.Scheme
 	Log                         logr.Logger
 	ChartOperatorExceptionKinds []string
-	PolicyCache                 map[string]kyvernov1.ClusterPolicy
+	PolicyCache                 *PolicyCache
 	MaxJitterPercent            int
 }
 
@@ -70,9 +70,9 @@ func (r *ClusterPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	}
 
 	if !clusterPolicy.DeletionTimestamp.IsZero() {
-		delete(r.PolicyCache, clusterPolicy.Name)
+		r.PolicyCache.Delete(clusterPolicy.Name)
 	} else {
-		r.PolicyCache[clusterPolicy.Name] = clusterPolicy
+		r.PolicyCache.Set(clusterPolicy)
 		r.Log.Info(fmt.Sprintf("Updated cached ClusterPolicy %s", clusterPolicy.Name))
 	}
 

@@ -47,7 +47,7 @@ func TestClusterPolicyBypass(t *testing.T) {
 			Scheme:                      s,
 			Log:                         logr.Discard(),
 			ChartOperatorExceptionKinds: []string{"Namespace", "PolicyException"},
-			PolicyCache:                 map[string]kyvernov1.ClusterPolicy{},
+			PolicyCache:                 NewPolicyCache(),
 			MaxJitterPercent:            10,
 		}
 	}

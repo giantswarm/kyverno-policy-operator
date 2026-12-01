@@ -32,9 +32,11 @@ func TestPolicyManifestIgnoresNameMatch(t *testing.T) {
 		Scheme:               s,
 		Log:                  logr.Discard(),
 		DestinationNamespace: "policy-exceptions",
-		PolicyCache:          map[string]kyvernov1.ClusterPolicy{"restrict": {ObjectMeta: metav1.ObjectMeta{Name: "restrict"}}},
+		PolicyCache:          NewPolicyCache(),
 		MaxJitterPercent:     10,
 	}
+
+	r.PolicyCache.Set(kyvernov1.ClusterPolicy{ObjectMeta: metav1.ObjectMeta{Name: "restrict"}})
 
 	// act
 	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "restrict"}})

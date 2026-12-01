@@ -41,7 +41,7 @@ type PolicyManifestReconciler struct {
 	Log                  logr.Logger
 	DestinationNamespace string
 	Background           bool
-	PolicyCache          map[string]kyvernov1.ClusterPolicy
+	PolicyCache          *PolicyCache
 	MaxJitterPercent     int
 }
 
@@ -112,7 +112,7 @@ func (r *PolicyManifestReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	var kyvernoPolicy kyvernov1.ClusterPolicy
 	var ok bool
 
-	if kyvernoPolicy, ok = r.PolicyCache[polman.Name]; !ok {
+	if kyvernoPolicy, ok = r.PolicyCache.Get(polman.Name); !ok {
 		log.Log.Error(fmt.Errorf("policy %s not found in cache", polman.Name), "unable to fetch Kyverno Policy from cache")
 		return ctrl.Result{RequeueAfter: PolicyCacheMissRequeueDuration}, nil
 	}
