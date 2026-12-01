@@ -111,10 +111,8 @@ kubectl get gspolex -n policy-exceptions my-custom-operator -o jsonpath='{.statu
 
 ## Labels
 
-Both generated exceptions are labelled `app.kubernetes.io/managed-by: kyverno-policy-operator`. The
-`kyverno.io/v2` one has `policy.giantswarm.io/source: gspolex`. The `policies.kyverno.io/v1` one
-has `policy.giantswarm.io/source` set to the gspolex's `app.kubernetes.io/managed-by` label, or
-`gspolex` when the gspolex has none. The chart-operator bypasses have `source: chart-operator`.
+Both generated exceptions are labelled `app.kubernetes.io/managed-by: kyverno-policy-operator` and
+`policy.giantswarm.io/source: gspolex`. The chart-operator bypasses have `source: chart-operator`.
 
 The operator only ever deletes a PolicyException that carries the `managed-by` label; one created
 by hand or by another tool is left alone. It also never changes a `policies.kyverno.io/v1`

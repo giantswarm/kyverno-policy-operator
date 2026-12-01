@@ -59,15 +59,6 @@ func setManagedLabels(obj metav1.Object, source string) {
 	obj.SetLabels(labels)
 }
 
-// sourceOf reports the policy.giantswarm.io/source value for a CEL exception generated from p: the
-// gspolex's app.kubernetes.io/managed-by label, or "gspolex" without one.
-func sourceOf(p *policyAPI.PolicyException) string {
-	if source := p.Labels[ManagedBy]; source != "" {
-		return source
-	}
-	return SourceGSPolex
-}
-
 // errNotManaged stops KPO from changing an object with a generated name that someone else created.
 var errNotManaged = stderrors.New("object exists and is not managed by kyverno-policy-operator, leaving it unchanged")
 

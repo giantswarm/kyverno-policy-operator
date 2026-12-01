@@ -201,7 +201,7 @@ func TestReconcileErrors(t *testing.T) {
 	}
 }
 
-// A gspolex's CEL exception is labelled with the gspolex's managed-by label as its source, and
+// A gspolex's CEL exception is labelled with source "gspolex" whoever manages the gspolex, and
 // carries none of the gspolex's annotations.
 func TestReconcileCELSource(t *testing.T) {
 	ctx := context.Background()
@@ -210,7 +210,7 @@ func TestReconcileCELSource(t *testing.T) {
 		labels map[string]string
 		want   string
 	}{
-		{"managed by exception-recommender", map[string]string{ManagedBy: "exception-recommender"}, "exception-recommender"},
+		{"managed by another tool", map[string]string{ManagedBy: "exception-recommender"}, SourceGSPolex},
 		{"without managed-by", nil, SourceGSPolex},
 	}
 	for _, tt := range tests {

@@ -270,7 +270,7 @@ var _ = Describe("Converting GSPolicyException to Kyverno Policy Exception", fun
 	})
 
 	Context("When the gspolex is managed by another tool", func() {
-		It("writes the legacy exception and uses the managed-by label as the CEL exception's source", func() {
+		It("writes the legacy exception and labels the CEL exception with source gspolex", func() {
 			gsPolicyException.Annotations = map[string]string{"policy.giantswarm.io/migrated-from": "team-a/foo"}
 			gsPolicyException.Labels = map[string]string{"app.kubernetes.io/managed-by": "exception-recommender"}
 			Expect(k8sClient.Update(ctx, &gsPolicyException)).To(Succeed())
@@ -279,7 +279,7 @@ var _ = Describe("Converting GSPolicyException to Kyverno Policy Exception", fun
 			Expect(k8sClient.Get(ctx, req.NamespacedName, &kyvernov2.PolicyException{})).To(Succeed())
 			var celException policiesv1.PolicyException
 			Expect(k8sClient.Get(ctx, req.NamespacedName, &celException)).To(Succeed())
-			Expect(celException.Labels).To(HaveKeyWithValue("policy.giantswarm.io/source", "exception-recommender"))
+			Expect(celException.Labels).To(HaveKeyWithValue("policy.giantswarm.io/source", "gspolex"))
 			Expect(celException.Annotations).NotTo(HaveKey("policy.giantswarm.io/migrated-from"))
 		})
 	})

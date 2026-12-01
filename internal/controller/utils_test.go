@@ -25,25 +25,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
-func TestSourceOf(t *testing.T) {
-	tests := []struct {
-		name   string
-		labels map[string]string
-		want   string
-	}{
-		{"managed-by label", map[string]string{ManagedBy: "exception-recommender"}, "exception-recommender"},
-		{"another managed-by", map[string]string{ManagedBy: "flux"}, "flux"},
-		{"empty managed-by", map[string]string{ManagedBy: ""}, SourceGSPolex},
-		{"no labels", nil, SourceGSPolex},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			p := &policyAPI.PolicyException{ObjectMeta: metav1.ObjectMeta{Labels: tt.labels}}
-			assert.Equal(t, tt.want, sourceOf(p))
-		})
-	}
-}
-
 func TestUnorderedEqual(t *testing.T) {
 	one := []kyvernov2.Exception{{PolicyName: "p", RuleNames: []string{"a"}}}
 	tests := []struct {

@@ -52,7 +52,7 @@ func (r *PolicyExceptionReconciler) reconcileCEL(ctx context.Context, gspolex *p
 		if err := checkManaged(&celException); err != nil {
 			return err
 		}
-		setManagedLabels(&celException, sourceOf(gspolex))
+		setManagedLabels(&celException, SourceGSPolex)
 		if err := controllerutil.SetControllerReference(gspolex, &celException, r.Scheme); err != nil {
 			return err
 		}
