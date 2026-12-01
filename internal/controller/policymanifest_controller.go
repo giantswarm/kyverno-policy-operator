@@ -70,6 +70,10 @@ func (r *PolicyManifestReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	copy(allTargets, polman.Spec.Exceptions)
 	copy(allTargets[len(polman.Spec.Exceptions):], polman.Spec.AutomatedExceptions)
 	allTargets = dropEmptyNames(log.FromContext(ctx).WithValues("policymanifest", polman.Name), allTargets)
+	// PolicyManifests ignore nameMatch and always match names by prefix.
+	for i := range allTargets {
+		allTargets[i].NameMatch = ""
+	}
 
 	// Check if the PolicyManifest has any exceptions defined before creation
 	if len(allTargets) == 0 {

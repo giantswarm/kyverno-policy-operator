@@ -179,6 +179,21 @@ var _ = Describe("Converting GSPolicyException to Kyverno Policy Exception", fun
 		})
 	})
 
+	Context("When a target has nameMatch Exact", func() {
+		It("writes a legacy exception with the names as written and only the target kind", func() {
+			gsPolicyException.Spec.Targets[0].NameMatch = policyAPI.NameMatchExact
+			Expect(k8sClient.Update(ctx, &gsPolicyException)).To(Succeed())
+
+			_, err := r.Reconcile(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+
+			Expect(k8sClient.Get(ctx, req.NamespacedName, &kyvernoPolicyException)).To(Succeed())
+			Expect(kyvernoPolicyException.Spec.Match.Any).To(HaveLen(1))
+			Expect(kyvernoPolicyException.Spec.Match.Any[0].Kinds).To(Equal([]string{"Deployment"}))
+			Expect(kyvernoPolicyException.Spec.Match.Any[0].Names).To(Equal([]string{"test-app-1"}))
+		})
+	})
+
 	Context("When the policy is not a ClusterPolicy", func() {
 		It("does not write a legacy exception and does not block", func() {
 			Expect(k8sClient.Delete(ctx, &kyvernoClusterPolicy)).Should(Succeed())

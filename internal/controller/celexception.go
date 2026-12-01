@@ -27,8 +27,8 @@ const objectNamespace = `(object.kind == "Namespace" ? object.metadata.?name.orV
 // translateTargetsToMatchConditions turns gspolex targets into one CEL match condition that is true
 // when any target matches, with one target per line. A null object (DELETE) never matches, and no
 // targets match nothing: an exception without match conditions would exempt every resource.
-// Targets with a subresource kind are left out, see unsupportedTargetKinds. For a bridge, a gspolex
-// migrated by exception-recommender, the targets already list every kind, so none are derived.
+// Targets with a subresource kind are left out, see unsupportedTargetKinds. A bridge, a gspolex
+// migrated by exception-recommender, matches every target as nameMatch Exact.
 func translateTargetsToMatchConditions(targets []policyAPI.Target, bridge bool) []admissionregistrationv1.MatchCondition {
 	parts := make([]string, 0, len(targets))
 	for _, target := range targets {
@@ -55,23 +55,31 @@ func unsupportedTargetKinds(targets []policyAPI.Target) []string {
 	return kinds
 }
 
-// targetExpression matches the target kind by its name (see ownPatterns), and, unless bridge is set,
-// the kinds its controller creates by "<name>-" prefix, because those carry generated names. The
-// kind uses Kyverno's format: "Kind", "version/Kind" or "group/version/Kind", each part may be a
-// wildcard, and "*" is any kind. Missing namespaces or names match any. It reports false for a kind
-// it cannot express.
+// targetExpression matches a target. With nameMatch Prefix (the default) it matches like the
+// legacy exception: every name is cut to 58 characters and gets a trailing "*" (see formatNames),
+// for the target kind and for the kinds its controller creates (see generateExceptionKinds). With
+// Exact it matches the names as written, where "*" and "?" are wildcards, and only the target
+// kind. The kind uses Kyverno's format: "Kind", "version/Kind" or "group/version/Kind", each part
+// may be a wildcard, and "*" is any kind. Missing namespaces or names match any. It reports false
+// for a kind it cannot express.
 func targetExpression(target policyAPI.Target, bridge bool) (string, bool) {
 	group, version, kind, subresource := kubeutils.ParseKindSelector(target.Kind)
 	if kind == "" || subresource != "" {
 		return "", false
 	}
-	kinds := generateExceptionKinds(kind)
+	exact := bridge || target.NameMatch == policyAPI.NameMatchExact
+	names := target.Names
+	if !exact {
+		names = formatNames(names)
+	}
+	name := anyPattern(objectName, names)
 	namespace := anyPattern(objectNamespace, target.Namespaces)
-	own := allOf(apiVersionPattern(group, version), kindPattern(kind), anyPattern(objectName, ownPatterns(kind, target.Names, bridge)))
-	if bridge || len(kinds) == 1 {
+	own := allOf(apiVersionPattern(group, version), kindPattern(kind), name)
+	kinds := generateExceptionKinds(kind)
+	if exact || len(kinds) == 1 {
 		return "(" + allOf(namespace, own) + ")", true
 	}
-	derived := allOf(oneOf("object.kind", kinds[1:]), anyPattern(objectName, derivedPatterns(target.Names)))
+	derived := allOf(oneOf("object.kind", kinds[1:]), name)
 	clause := "(\n  (" + own + ") ||\n  (" + derived + ")\n)"
 	if namespace == "" {
 		return clause, true
@@ -101,38 +109,6 @@ func apiVersionPattern(group, version string) string {
 	default:
 		return anyPattern("object.apiVersion", []string{group + "/" + version})
 	}
-}
-
-// ownPatterns returns the patterns a target's names match for the target kind itself: the exact
-// name, or the user's wildcard pattern. Pods, ReplicaSets and Jobs usually carry generated names,
-// so their names use the legacy patterns: cut to 58 characters, with a trailing "*". A bridge
-// keeps its names as written, because exception-recommender copied them from the legacy exception.
-func ownPatterns(kind string, names []string, bridge bool) []string {
-	if bridge || (kind != KindPod && kind != KindReplicaSet && kind != KindJob) {
-		return names
-	}
-	return formatNames(names)
-}
-
-// derivedPatterns turns target names into patterns for the objects their controllers create.
-// Controllers name them "<name>-<suffix>" and the API server truncates generateName to 58
-// characters, so the prefix is "<name>-" cut to 58. Unlike the legacy "name*", a target
-// "test-app-1" does not cover pods of "test-app-10". Names the user wrote with a wildcard keep the
-// legacy behaviour.
-func derivedPatterns(names []string) []string {
-	patterns := make([]string, 0, len(names))
-	for _, name := range names {
-		if strings.ContainsAny(name, "*?") {
-			patterns = append(patterns, formatNames([]string{name})...)
-			continue
-		}
-		prefix := name + "-"
-		if len(prefix) > MaxNameLength {
-			prefix = prefix[:MaxNameLength]
-		}
-		patterns = append(patterns, prefix+"*")
-	}
-	return patterns
 }
 
 // anyPattern is true when value matches any of the glob patterns, or "" (any value) when there are

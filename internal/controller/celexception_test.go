@@ -85,10 +85,10 @@ func TestTargetsMatchConditions(t *testing.T) {
 		want    bool
 	}{
 		{"target deployment", deployment, obj("Deployment", "default", "test-app-1", ""), true},
-		{"similar deployment name is not exempt", deployment, obj("Deployment", "default", "test-app-10", ""), false},
+		{"prefix: a longer deployment name matches like legacy", deployment, obj("Deployment", "default", "test-app-10", ""), true},
 		{"replicaset of target", deployment, obj("ReplicaSet", "default", "test-app-1-5d4f8", ""), true},
 		{"pod named by the API server", deployment, obj("Pod", "default", "", "test-app-1-5d4f8-"), true},
-		{"pod of a similarly named deployment is not exempt", deployment, obj("Pod", "default", "", "test-app-10-5d4f8-"), false},
+		{"prefix: pod of a longer deployment name matches like legacy", deployment, obj("Pod", "default", "", "test-app-10-5d4f8-"), true},
 		{"pod in another namespace", deployment, obj("Pod", "other", "test-app-1-5d4f8-abcde", ""), false},
 		{"other kind with the same name", deployment, obj("StatefulSet", "default", "test-app-1", ""), false},
 		// Lossy on purpose: the legacy exception also exempts DELETE, but a DELETE has no object.
@@ -102,7 +102,8 @@ func TestTargetsMatchConditions(t *testing.T) {
 		{"quote and backslash in a wildcard name are literal", []policyAPI.Target{{Kind: "Deployment", Names: []string{`a"b\?`}}}, obj("Deployment", "x", `a"b\c`, ""), true},
 		{"quote and backslash in a prefix name are literal", []policyAPI.Target{{Kind: "Pod", Names: []string{`a"b\`}}}, obj("Pod", "x", `a"b\c`, ""), true},
 		{"regex metacharacters are literal", []policyAPI.Target{{Kind: "Deployment", Names: []string{"a.b"}}}, obj("Deployment", "x", "axb", ""), false},
-		{"long target name matches exactly", []policyAPI.Target{{Kind: "Deployment", Names: []string{long}}}, obj("Deployment", "x", long, ""), true},
+		{"long target name matches itself", []policyAPI.Target{{Kind: "Deployment", Names: []string{long}}}, obj("Deployment", "x", long, ""), true},
+		{"long target name matches by its first 58 characters", []policyAPI.Target{{Kind: "Deployment", Names: []string{long}}}, obj("Deployment", "x", long[:58]+"zz", ""), true},
 		{"pods of long names use the truncated prefix", []policyAPI.Target{{Kind: "Deployment", Names: []string{long}}}, obj("Pod", "x", "", long[:58]), true},
 		{"no names means any name", []policyAPI.Target{{Kind: "Pod", Namespaces: []string{"kube-system"}}}, obj("Pod", "kube-system", "anything", ""), true},
 		{"namespace wildcard", []policyAPI.Target{{Kind: "Pod", Namespaces: []string{"team-*"}}}, obj("Pod", "team-a", "p", ""), true},
@@ -114,7 +115,7 @@ func TestTargetsMatchConditions(t *testing.T) {
 		{"neither of two names", twoNames, obj("Deployment", "default", "app-c", ""), false},
 		{"middle wildcard", middleGlob, obj("Deployment", "x", "app-x-web", ""), true},
 		{"middle wildcard is anchored at the start", middleGlob, obj("Deployment", "x", "myapp-x-web", ""), false},
-		{"middle wildcard is anchored at the end", middleGlob, obj("Deployment", "x", "app-x-web2", ""), false},
+		{"prefix: middle wildcard gets a trailing * like legacy", middleGlob, obj("Deployment", "x", "app-x-web2", ""), true},
 		{"? matches one character", singleChar, obj("Deployment", "x", "abc", ""), true},
 		{"? does not match zero characters", singleChar, obj("Deployment", "x", "ac", ""), false},
 		{"? does not match two characters", singleChar, obj("Deployment", "x", "abbc", ""), false},
@@ -151,7 +152,7 @@ func TestTargetsMatchConditions(t *testing.T) {
 		{"long pod target names use the truncated prefix", []policyAPI.Target{{Kind: "Pod", Names: []string{long}}}, obj("Pod", "x", "", long[:58]), true},
 		{"pod target with a wildcard matches like legacy", []policyAPI.Target{{Kind: "Pod", Names: []string{"a?c"}}}, obj("Pod", "x", "abcd", ""), true},
 		{"pod target with a wildcard is anchored at the start", []policyAPI.Target{{Kind: "Pod", Names: []string{"a?c"}}}, obj("Pod", "x", "xabc", ""), false},
-		{"deployment target does not match by prefix", []policyAPI.Target{{Kind: "Deployment", Names: []string{"web"}}}, obj("Deployment", "x", "web2", ""), false},
+		{"deployment target matches by prefix", []policyAPI.Target{{Kind: "Deployment", Names: []string{"web"}}}, obj("Deployment", "x", "web2", ""), true},
 		{"kind wildcard does not match another kind", []policyAPI.Target{{Kind: "Deploy*", Names: []string{"app"}}}, obj("DaemonSet", "x", "app", ""), false},
 		{"*/v1/Deployment is a subresource and left out", []policyAPI.Target{{Kind: "*/v1/Deployment", Names: []string{"app"}}}, withAPIVersion(obj("Deployment", "x", "app", ""), "apps/v1"), false},
 		{"apps/Deployment is a subresource and left out", []policyAPI.Target{{Kind: "apps/Deployment", Names: []string{"app"}}}, withAPIVersion(obj("Deployment", "x", "app", ""), "apps/v1"), false},
@@ -166,9 +167,10 @@ func TestTargetsMatchConditions(t *testing.T) {
 		{"cronjob target", cronJob, obj("CronJob", "x", "backup", ""), true},
 		{"job of a cronjob target", cronJob, obj("Job", "x", "backup-28391820", ""), true},
 		{"pod of a cronjob target", cronJob, obj("Pod", "x", "", "backup-28391820-"), true},
-		{"job of a similarly named cronjob is not exempt", cronJob, obj("Job", "x", "backup2-28391820", ""), false},
-		// Known: "<name>-" also covers the pods of another Deployment whose name starts with "<name>-".
+		{"prefix: job of a longer cronjob name matches like legacy", cronJob, obj("Job", "x", "backup2-28391820", ""), true},
 		{"pod of a deployment named with the target name as prefix", deployment, obj("Pod", "default", "", "test-app-1-api-5d4f8-"), true},
+		{"empty nameMatch is Prefix", []policyAPI.Target{{Kind: "ConfigMap", Names: []string{"cm"}, NameMatch: ""}}, obj("ConfigMap", "x", "cm-2", ""), true},
+		{"explicit Prefix", []policyAPI.Target{{Kind: "ConfigMap", Names: []string{"cm"}, NameMatch: policyAPI.NameMatchPrefix}}, obj("ConfigMap", "x", "cm-2", ""), true},
 		{"quote and backslash in a namespace are literal", []policyAPI.Target{{Kind: "Pod", Namespaces: []string{`n"s\`}}}, obj("Pod", `n"s\`, "p", ""), true},
 		{"quote and backslash in a namespace match nothing else", []policyAPI.Target{{Kind: "Pod", Namespaces: []string{`n"s\`}}}, obj("Pod", `n"s`, "p", ""), false},
 		{"quote in a kind is literal", []policyAPI.Target{{Kind: `Po"d`}}, obj(`Po"d`, "x", "p", ""), true},
@@ -190,71 +192,48 @@ func TestTargetsMatchConditions(t *testing.T) {
 	}
 }
 
-// TestBridgeMatchConditions covers gspolexes migrated by exception-recommender, whose targets
-// already list every kind the legacy exception covered, so no kinds are derived.
-func TestBridgeMatchConditions(t *testing.T) {
-	deployment := []policyAPI.Target{{Kind: "Deployment", Namespaces: []string{"default"}, Names: []string{"web"}}}
-	debugPod := []policyAPI.Target{{Kind: "Pod", Names: []string{"debug"}}}
-	debugPods := []policyAPI.Target{{Kind: "Pod", Names: []string{"debug-*"}}}
+// TestExactNameMatch covers targets with nameMatch Exact: names are matched as written, "*" and
+// "?" are anchored wildcards, and only the target kind matches.
+func TestExactNameMatch(t *testing.T) {
+	long := strings.Repeat("a", 70)
+	exact := func(kind string, names ...string) []policyAPI.Target {
+		return []policyAPI.Target{{Kind: kind, Names: names, NameMatch: policyAPI.NameMatchExact}}
+	}
+	deployment := []policyAPI.Target{{Kind: "Deployment", Namespaces: []string{"default"}, Names: []string{"web"}, NameMatch: policyAPI.NameMatchExact}}
 	tests := []struct {
 		name    string
 		targets []policyAPI.Target
-		bridge  bool
-		object  any
+		object  map[string]any
 		want    bool
 	}{
-		{"bridge matches the deployment", deployment, true, obj("Deployment", "default", "web", ""), true},
-		{"bridge does not match the deployment's replicasets", deployment, true, obj("ReplicaSet", "default", "web-5d4f8", ""), false},
-		{"bridge does not match the deployment's pods", deployment, true, obj("Pod", "default", "", "web-5d4f8-"), false},
-		{"non-bridge matches the deployment's replicasets", deployment, false, obj("ReplicaSet", "default", "web-5d4f8", ""), true},
-		{"non-bridge matches the deployment's pods", deployment, false, obj("Pod", "default", "", "web-5d4f8-"), true},
-		{"bridge pod name is exact", debugPod, true, obj("Pod", "x", "debug", ""), true},
-		{"bridge pod name is not a prefix", debugPod, true, obj("Pod", "x", "debugger", ""), false},
-		{"bridge pod name does not match its generated names", debugPod, true, obj("Pod", "x", "debug-x", ""), false},
-		{"non-bridge pod name is a prefix", debugPod, false, obj("Pod", "x", "debugger", ""), true},
-		{"bridge pod glob is kept", debugPods, true, obj("Pod", "x", "debug-x", ""), true},
-		{"bridge pod glob is anchored", debugPods, true, obj("Pod", "x", "debug", ""), false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			conds := translateTargetsToMatchConditions(tt.targets, tt.bridge)
-			if got := eval(t, conds, tt.object, nil); got != tt.want {
-				t.Errorf("got %v, want %v; expression: %s", got, tt.want, conds[0].Expression)
-			}
-		})
-	}
-}
-
-// TestBridgeTargetNames covers the names of Pod, ReplicaSet and Job targets in a bridge. The legacy
-// exception it was migrated from matched them as written, so the bridge adds no trailing "*" and
-// does not cut them to 58 characters.
-func TestBridgeTargetNames(t *testing.T) {
-	long := strings.Repeat("a", 70)
-	podWeb := policyAPI.Target{Kind: "Pod", Names: []string{"web"}}
-	podLong := policyAPI.Target{Kind: "Pod", Names: []string{long}}
-	podWildcard := policyAPI.Target{Kind: "Pod", Names: []string{"web-*"}}
-	tests := []struct {
-		name   string
-		target policyAPI.Target
-		object map[string]any
-		want   bool
-	}{
-		{"pod with the exact name", podWeb, obj("Pod", "x", "web", ""), true},
-		{"pod with a longer name", podWeb, obj("Pod", "x", "webhook", ""), false},
-		{"pod with a generated suffix", podWeb, obj("Pod", "x", "web-7f9c4-abcde", ""), false},
-		{"pod named by the API server", podWeb, obj("Pod", "x", "", "web-"), false},
-		{"replicaset with a longer name", policyAPI.Target{Kind: "ReplicaSet", Names: []string{"web"}}, obj("ReplicaSet", "x", "web-evil", ""), false},
-		{"group/version/kind job with a longer name", policyAPI.Target{Kind: "batch/v1/Job", Names: []string{"web"}}, withAPIVersion(obj("Job", "x", "web2", ""), "batch/v1"), false},
-		{"version/kind pod with a longer name", policyAPI.Target{Kind: "v1/Pod", Names: []string{"web"}}, withAPIVersion(obj("Pod", "x", "webhook", ""), "v1"), false},
-		{"long name matches itself", podLong, obj("Pod", "x", long, ""), true},
-		{"long name is not cut to 58 characters", podLong, obj("Pod", "x", long[:58]+"zz", ""), false},
-		{"user wildcard", podWildcard, obj("Pod", "x", "web-1", ""), true},
-		{"user wildcard is anchored", podWildcard, obj("Pod", "x", "webhook", ""), false},
+		{"matches the deployment", deployment, obj("Deployment", "default", "web", ""), true},
+		{"does not match a longer deployment name", deployment, obj("Deployment", "default", "web2", ""), false},
+		{"does not match the deployment in another namespace", deployment, obj("Deployment", "other", "web", ""), false},
+		{"does not match the deployment's replicasets", deployment, obj("ReplicaSet", "default", "web-5d4f8", ""), false},
+		{"does not match the deployment's pods", deployment, obj("Pod", "default", "", "web-5d4f8-"), false},
+		{"pod name is exact", exact("Pod", "debug"), obj("Pod", "x", "debug", ""), true},
+		{"pod name is not a prefix", exact("Pod", "debug"), obj("Pod", "x", "debugger", ""), false},
+		{"pod name does not match its generated names", exact("Pod", "debug"), obj("Pod", "x", "debug-x", ""), false},
+		{"pod named by the API server", exact("Pod", "web"), obj("Pod", "x", "", "web-"), false},
+		{"replicaset with a longer name", exact("ReplicaSet", "web"), obj("ReplicaSet", "x", "web-evil", ""), false},
+		{"group/version/kind job with a longer name", exact("batch/v1/Job", "web"), withAPIVersion(obj("Job", "x", "web2", ""), "batch/v1"), false},
+		{"version/kind pod with a longer name", exact("v1/Pod", "web"), withAPIVersion(obj("Pod", "x", "webhook", ""), "v1"), false},
+		{"long name matches itself", exact("Pod", long), obj("Pod", "x", long, ""), true},
+		{"long name is not cut to 58 characters", exact("Pod", long), obj("Pod", "x", long[:58]+"zz", ""), false},
+		{"trailing wildcard", exact("Pod", "debug-*"), obj("Pod", "x", "debug-x", ""), true},
+		{"trailing wildcard is anchored", exact("Pod", "debug-*"), obj("Pod", "x", "debug", ""), false},
+		{"middle wildcard is anchored at the end", exact("Deployment", "app-*-web"), obj("Deployment", "x", "app-x-web2", ""), false},
+		{"? matches one character", exact("Deployment", "a?c"), obj("Deployment", "x", "abc", ""), true},
+		{"? does not match more", exact("Deployment", "a?c"), obj("Deployment", "x", "abcd", ""), false},
+		{"no names means any name of the kind", exact("Deployment"), obj("Deployment", "x", "anything", ""), true},
+		{"no names does not add derived kinds", exact("Deployment"), obj("Pod", "x", "anything", ""), false},
+		{"any kind matches only by name", exact("*", "web"), obj("Secret", "x", "web", ""), true},
+		{"any kind does not match a longer name", exact("*", "web"), obj("Pod", "x", "", "web-5d4f8-"), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// arrange
-			conds := translateTargetsToMatchConditions([]policyAPI.Target{tt.target}, true)
+			conds := translateTargetsToMatchConditions(tt.targets, false)
 
 			// act
 			got := eval(t, conds, tt.object, nil)
@@ -265,20 +244,81 @@ func TestBridgeTargetNames(t *testing.T) {
 	}
 }
 
-// TestLossyTranslations lists the objects the legacy exception of the same gspolex exempts
-// through its "name*" patterns, but the CEL exception does not. The CEL matching is stricter on
-// purpose, except for subresource targets, which it cannot express.
-func TestLossyTranslations(t *testing.T) {
+// TestNameMatchLegacyAndCELAgree checks that the legacy and CEL exception of the same target
+// cover the same kinds and names, for Prefix and Exact.
+func TestNameMatchLegacyAndCELAgree(t *testing.T) {
 	long := strings.Repeat("a", 70)
+	tests := []struct {
+		name        string
+		target      policyAPI.Target
+		legacyKinds []string
+		legacyNames []string
+		matches     []map[string]any
+		misses      []map[string]any
+	}{
+		{
+			name:        "prefix deployment",
+			target:      policyAPI.Target{Kind: "Deployment", Names: []string{"web"}},
+			legacyKinds: []string{"Deployment", "ReplicaSet", "Pod"},
+			legacyNames: []string{"web*"},
+			matches:     []map[string]any{obj("Deployment", "x", "web2", ""), obj("ReplicaSet", "x", "web-5d4f8", ""), obj("Pod", "x", "", "web10-5d4f8-")},
+			misses:      []map[string]any{obj("StatefulSet", "x", "web", ""), obj("Deployment", "x", "myweb", "")},
+		},
+		{
+			name:        "prefix long name",
+			target:      policyAPI.Target{Kind: "Deployment", Names: []string{long}, NameMatch: policyAPI.NameMatchPrefix},
+			legacyKinds: []string{"Deployment", "ReplicaSet", "Pod"},
+			legacyNames: []string{long[:58] + "*"},
+			matches:     []map[string]any{obj("Deployment", "x", long[:58]+"zz", "")},
+		},
+		{
+			name:        "exact deployment",
+			target:      policyAPI.Target{Kind: "Deployment", Names: []string{"web", "api-*"}, NameMatch: policyAPI.NameMatchExact},
+			legacyKinds: []string{"Deployment"},
+			legacyNames: []string{"web", "api-*"},
+			matches:     []map[string]any{obj("Deployment", "x", "web", ""), obj("Deployment", "x", "api-1", "")},
+			misses:      []map[string]any{obj("Deployment", "x", "web2", ""), obj("Pod", "x", "web", ""), obj("ReplicaSet", "x", "web-5d4f8", "")},
+		},
+		{
+			name:        "exact long name",
+			target:      policyAPI.Target{Kind: "Pod", Names: []string{long}, NameMatch: policyAPI.NameMatchExact},
+			legacyKinds: []string{"Pod"},
+			legacyNames: []string{long},
+			matches:     []map[string]any{obj("Pod", "x", long, "")},
+			misses:      []map[string]any{obj("Pod", "x", long[:58]+"zz", "")},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// arrange
+			targets := []policyAPI.Target{tt.target}
+
+			// act
+			conds := translateTargetsToMatchConditions(targets, false)
+			legacy := translateTargetsToResourceFilters(targets)[0]
+
+			// assert
+			assert.Equal(t, tt.legacyKinds, legacy.Kinds)
+			assert.Equal(t, tt.legacyNames, legacy.Names)
+			for _, o := range tt.matches {
+				assert.True(t, eval(t, conds, o, nil), "CEL does not match %v: %s", o, conds[0].Expression)
+			}
+			for _, o := range tt.misses {
+				assert.False(t, eval(t, conds, o, nil), "CEL matches %v: %s", o, conds[0].Expression)
+			}
+		})
+	}
+}
+
+// TestLossyTranslations lists the objects the legacy exception of the same gspolex exempts, but
+// the CEL exception does not, because a CEL exception cannot express a subresource target.
+func TestLossyTranslations(t *testing.T) {
 	tests := []struct {
 		name        string
 		target      policyAPI.Target
 		object      map[string]any
 		legacyNames []string
 	}{
-		{"deployment with a longer name", policyAPI.Target{Kind: "Deployment", Names: []string{"test-app-1"}}, obj("Deployment", "x", "test-app-10", ""), []string{"test-app-1*"}},
-		{"pod of a deployment with a longer name", policyAPI.Target{Kind: "Deployment", Names: []string{"test-app-1"}}, obj("Pod", "x", "", "test-app-10-5d4f8-"), []string{"test-app-1*"}},
-		{"long name that differs after character 58", policyAPI.Target{Kind: "Deployment", Names: []string{long}}, obj("Deployment", "x", long[:58]+"zz", ""), []string{long[:58] + "*"}},
 		// The legacy exception exempts Pods "p*" of a Pod/exec target, the CEL exception drops the target.
 		{"pod of a subresource target", policyAPI.Target{Kind: "Pod/exec", Names: []string{"p"}}, obj("Pod", "x", "p-1", ""), []string{"p*"}},
 	}
@@ -338,8 +378,8 @@ func TestTargetsMatchConditionsFormat(t *testing.T) {
 			targets: []policyAPI.Target{{Kind: "Deployment", Namespaces: []string{"default"}, Names: []string{"test-app-1"}}},
 			want: `object != null && (
   (` + namespace + ` == "default" && (
-    (object.kind == "Deployment" && ` + name + ` == "test-app-1") ||
-    (object.kind in ["ReplicaSet", "Pod"] && ` + name + `.startsWith("test-app-1-"))
+    (object.kind == "Deployment" && ` + name + `.startsWith("test-app-1")) ||
+    (object.kind in ["ReplicaSet", "Pod"] && ` + name + `.startsWith("test-app-1"))
   ))
 )`,
 		},
@@ -351,8 +391,8 @@ func TestTargetsMatchConditionsFormat(t *testing.T) {
 			},
 			want: `object != null && (
   (
-    (object.kind == "Deployment" && ` + name + ` == "web") ||
-    (object.kind in ["ReplicaSet", "Pod"] && ` + name + `.startsWith("web-"))
+    (object.kind == "Deployment" && ` + name + `.startsWith("web")) ||
+    (object.kind in ["ReplicaSet", "Pod"] && ` + name + `.startsWith("web"))
   ) ||
   (object.kind == "Pod" && ` + name + `.startsWith("debug"))
 )`,
@@ -362,8 +402,8 @@ func TestTargetsMatchConditionsFormat(t *testing.T) {
 			targets: []policyAPI.Target{{Kind: "apps/v1/Deployment", Names: []string{"web"}}},
 			want: `object != null && (
   (
-    (object.apiVersion == "apps/v1" && object.kind == "Deployment" && ` + name + ` == "web") ||
-    (object.kind in ["ReplicaSet", "Pod"] && ` + name + `.startsWith("web-"))
+    (object.apiVersion == "apps/v1" && object.kind == "Deployment" && ` + name + `.startsWith("web")) ||
+    (object.kind in ["ReplicaSet", "Pod"] && ` + name + `.startsWith("web"))
   )
 )`,
 		},
@@ -379,9 +419,16 @@ func TestTargetsMatchConditionsFormat(t *testing.T) {
 			targets: []policyAPI.Target{{Kind: "*", Names: []string{"web"}}},
 			want: `object != null && (
   (
-    (` + name + ` == "web") ||
-    (object.kind == "Pod" && ` + name + `.startsWith("web-"))
+    (` + name + `.startsWith("web")) ||
+    (object.kind == "Pod" && ` + name + `.startsWith("web"))
   )
+)`,
+		},
+		{
+			name:    "exact deployment",
+			targets: []policyAPI.Target{{Kind: "Deployment", Namespaces: []string{"default"}, Names: []string{"web"}, NameMatch: policyAPI.NameMatchExact}},
+			want: `object != null && (
+  (` + namespace + ` == "default" && object.kind == "Deployment" && ` + name + ` == "web")
 )`,
 		},
 		{

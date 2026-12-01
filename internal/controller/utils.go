@@ -157,15 +157,20 @@ func deleteManaged(ctx context.Context, c client.Client, obj client.Object) erro
 	return err
 }
 
-// translateTargetsToResourceFilters takes a Giant Swarm Policy API target array and creates the necessary Kyverno ResourceFilters
+// translateTargetsToResourceFilters takes a Giant Swarm Policy API target array and creates the necessary Kyverno ResourceFilters.
+// A target with nameMatch Exact keeps its names as written and matches only its own kind.
 func translateTargetsToResourceFilters(targets []policyAPI.Target) kyvernov1.ResourceFilters {
 	resourceFilters := kyvernov1.ResourceFilters{}
 	for _, target := range targets {
+		names, kinds := formatNames(target.Names), generateExceptionKinds(target.Kind)
+		if target.NameMatch == policyAPI.NameMatchExact {
+			names, kinds = target.Names, []string{target.Kind}
+		}
 		translatedResourceFilter := kyvernov1.ResourceFilter{
 			ResourceDescription: kyvernov1.ResourceDescription{
 				Namespaces: target.Namespaces,
-				Names:      formatNames(target.Names),
-				Kinds:      generateExceptionKinds(target.Kind),
+				Names:      names,
+				Kinds:      kinds,
 			},
 		}
 		resourceFilters = append(resourceFilters, translatedResourceFilter)
