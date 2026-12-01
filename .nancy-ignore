@@ -5,3 +5,4 @@ CVE-2026-108859 until=2026-11-27 # github.com/mark3labs/mcp-go@v0.49.0 since=202
 CVE-2026-81092 until=2026-11-27 # github.com/mark3labs/mcp-go@v0.49.0 since=2026-10-28
 CVE-2026-122132 until=2026-12-11 # github.com/go-chi/chi/v5@v5.5.0 since=2026-11-11
 CVE-2021-43668 until=2026-12-11 # github.com/syndtr/goleveldb@v1.0.1-0.20220721030215-126854af5e6d since=2026-11-11
+CVE-2026-137570 until=2026-12-15 # github.com/open-policy-agent/opa@v1.17.1 since=2026-12-01
