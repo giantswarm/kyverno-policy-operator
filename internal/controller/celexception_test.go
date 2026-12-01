@@ -565,6 +565,25 @@ func TestChartOperatorMatchConditions(t *testing.T) {
 	}
 }
 
+// Chart-operator exception kinds may use Kyverno's "group/version/Kind" format, like the
+// ClusterPolicy rules they come from; only the kind is compared with object.kind.
+func TestChartOperatorMatchConditionsKindFormats(t *testing.T) {
+	// arrange
+	conds := chartOperatorMatchConditions([]string{"kyverno.io/v2/PolicyException", "v1/Namespace", "Namespace", ""})
+	req := map[string]any{"userInfo": map[string]any{"username": ChartOperatorUsername}, "operation": "CREATE"}
+
+	// act
+	exception := eval(t, conds, obj("PolicyException", "x", "e", ""), req)
+	namespace := eval(t, conds, obj("Namespace", "", "team-a", ""), req)
+	pod := eval(t, conds, obj("Pod", "x", "p", ""), req)
+
+	// assert
+	assert.True(t, exception, "group/version/Kind")
+	assert.True(t, namespace, "version/Kind")
+	assert.False(t, pod)
+	assert.Contains(t, conds[0].Expression, `object.kind in ["PolicyException", "Namespace"]`)
+}
+
 // kyvernoExceptionEnv rebuilds the CEL environment Kyverno compiles ValidatingPolicy exception
 // match conditions in: object and oldObject are dynamic, request is typed.
 func kyvernoExceptionEnv(t *testing.T) *cel.Env {

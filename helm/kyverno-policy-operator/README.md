@@ -17,7 +17,7 @@ A Helm chart for kyverno-policy-operator, which creates PolicyExceptions based o
 | global.podSecurityStandards.enforced | bool | `true` |  |
 | ciliumNetworkPolicy.enabled | bool | `true` |  |
 | crds.install | bool | `false` |  |
-| crds.image.tag | string | `"1.32.0"` |  |
+| crds.image.tag | string | `"1.36.4"` |  |
 | crds.resources.requests.cpu | string | `"100m"` |  |
 | crds.resources.requests.memory | string | `"256Mi"` |  |
 | crds.resources.limits.cpu | string | `"200m"` |  |

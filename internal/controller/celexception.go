@@ -3,6 +3,7 @@ package controller
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -217,15 +218,22 @@ func quoteAll(values []string) string {
 }
 
 // chartOperatorMatchConditions exempts chart-operator's CREATE and UPDATE of the given kinds, with
-// one check per line. Background scans have no request, so request is checked for null before it
-// is read.
+// one check per line. Kinds may use Kyverno's "group/version/Kind" format; only the kind is
+// compared. Background scans have no request, so request is checked for null before it is read.
 func chartOperatorMatchConditions(kinds []string) []admissionregistrationv1.MatchCondition {
+	names := make([]string, 0, len(kinds))
+	for _, k := range kinds {
+		_, _, kind, _ := kubeutils.ParseKindSelector(k)
+		if kind != "" && !slices.Contains(names, kind) {
+			names = append(names, kind)
+		}
+	}
 	return []admissionregistrationv1.MatchCondition{{
 		Name: ChartOperatorMatchConditionName,
 		Expression: fmt.Sprintf(`request != null && has(request.userInfo) && has(request.userInfo.username) &&
 request.userInfo.username == %s &&
 request.operation in ["CREATE", "UPDATE"] &&
 object != null && object.kind in [%s]`,
-			strconv.Quote(ChartOperatorUsername), quoteAll(kinds)),
+			strconv.Quote(ChartOperatorUsername), quoteAll(names)),
 	}}
 }

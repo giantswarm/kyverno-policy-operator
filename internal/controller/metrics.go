@@ -97,6 +97,10 @@ func (c *ExceptionCollector) Collect(ch chan<- prometheus.Metric) {
 			legacyListed = true
 			counts := zeroCounts()
 			for _, p := range legacy.Items {
+				// An exception without a source label is not counted, so no source="" series appears.
+				if p.Labels[LabelSource] == "" {
+					continue
+				}
 				counts[p.Labels[LabelSource]]++
 				legacyKeys[types.NamespacedName{Namespace: p.Namespace, Name: p.Name}] = true
 			}
@@ -132,6 +136,9 @@ func (c *ExceptionCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 	for _, p := range cel.Items {
 		source := p.Labels[LabelSource]
+		if source == "" {
+			continue
+		}
 		counts[source]++
 		if legacyKeys[types.NamespacedName{Namespace: p.Namespace, Name: p.Name}] {
 			dual[source]++

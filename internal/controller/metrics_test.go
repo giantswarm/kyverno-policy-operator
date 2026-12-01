@@ -43,6 +43,9 @@ func TestExceptionCollector(t *testing.T) {
 		&policiesv1.PolicyException{ObjectMeta: managedMeta("c-migrated", "exception-recommender")},
 		&kyvernov2.PolicyException{ObjectMeta: managedMeta("a", SourceGSPolex)},
 		&kyvernov2.PolicyException{ObjectMeta: metav1.ObjectMeta{Name: "hand-written", Namespace: "x"}},
+		// Managed but without a source label: not counted, so there is no source="" series.
+		&kyvernov2.PolicyException{ObjectMeta: metav1.ObjectMeta{Name: "no-source", Namespace: "x", Labels: map[string]string{ManagedBy: ComponentName}}},
+		&policiesv1.PolicyException{ObjectMeta: metav1.ObjectMeta{Name: "no-source", Namespace: "x", Labels: map[string]string{ManagedBy: ComponentName}}},
 	).Build()
 
 	collector := &ExceptionCollector{Reader: c, LegacyMode: LegacyWrite, Log: logr.Discard()}

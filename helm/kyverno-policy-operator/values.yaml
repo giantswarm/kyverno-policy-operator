@@ -85,7 +85,8 @@ policyOperator:
 
 monitoring:
   podMonitor:
-    # Scrape the operator's metrics endpoint.
+    # Scrape the operator's metrics endpoint. Only rendered when the cluster serves
+    # monitoring.coreos.com/v1 PodMonitor.
     enabled: true
 
   podLogs:
