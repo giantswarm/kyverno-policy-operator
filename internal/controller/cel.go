@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"strings"
 
 	policyAPI "github.com/giantswarm/policy-api/api/v1alpha1"
 	policiesv1 "github.com/kyverno/api/api/policies.kyverno.io/v1"
@@ -13,8 +12,9 @@ import (
 )
 
 // reconcileCEL keeps the policies.kyverno.io PolicyException for a gspolex. Every policy name is
-// referenced, whether or not a CEL policy of that name exists yet.
-func (r *PolicyExceptionReconciler) reconcileCEL(ctx context.Context, gspolex *policyAPI.PolicyException, namespace string) error {
+// referenced, whether or not a CEL policy of that name exists yet. It returns the policy names that
+// match no CEL policy.
+func (r *PolicyExceptionReconciler) reconcileCEL(ctx context.Context, gspolex *policyAPI.PolicyException, namespace string) ([]string, error) {
 	logger := log.FromContext(ctx).WithValues("gspolex", client.ObjectKeyFromObject(gspolex))
 
 	var refs []policiesv1.PolicyRef
@@ -24,7 +24,7 @@ func (r *PolicyExceptionReconciler) reconcileCEL(ctx context.Context, gspolex *p
 		if err != nil {
 			logger.Error(err, "failed to resolve policy refs", "policy", name)
 			GenerationErrors.WithLabelValues(APICEL, "lookup_failed").Inc()
-			return err
+			return nil, err
 		}
 		if !resolved {
 			unresolved = append(unresolved, name)
@@ -44,16 +44,15 @@ func (r *PolicyExceptionReconciler) reconcileCEL(ctx context.Context, gspolex *p
 		// policyRefs is required; a gspolex without policies exempts nothing.
 		if err := deleteManaged(ctx, r.Client, &celException); err != nil {
 			GenerationErrors.WithLabelValues(APICEL, "delete_failed").Inc()
-			return err
+			return nil, err
 		}
-		return nil
+		return unresolved, nil
 	}
 	op, err := controllerutil.CreateOrUpdate(ctx, r.Client, &celException, func() error {
 		if err := checkManaged(&celException); err != nil {
 			return err
 		}
 		setManagedLabels(&celException, sourceOf(gspolex))
-		setAnnotation(&celException, AnnotationUnresolvedPolicies, strings.Join(unresolved, ","))
 		if err := controllerutil.SetControllerReference(gspolex, &celException, r.Scheme); err != nil {
 			return err
 		}
@@ -64,12 +63,12 @@ func (r *PolicyExceptionReconciler) reconcileCEL(ctx context.Context, gspolex *p
 	if err != nil {
 		logger.Error(err, "failed to reconcile CEL PolicyException")
 		GenerationErrors.WithLabelValues(APICEL, applyFailedReason(err)).Inc()
-		return err
+		return nil, err
 	}
 	if op != controllerutil.OperationResultNone {
 		logger.Info("CEL PolicyException reconciled", "operation", op)
 	} else {
 		logger.V(1).Info("CEL PolicyException unchanged")
 	}
-	return nil
+	return unresolved, nil
 }

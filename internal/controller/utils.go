@@ -32,10 +32,9 @@ const (
 	GSPolicy      = "policy.giantswarm.io/policy"
 	MaxNameLength = 58
 
-	LabelSource                  = "policy.giantswarm.io/source"
-	SourceGSPolex                = "gspolex"
-	SourceChartOperator          = "chart-operator"
-	AnnotationUnresolvedPolicies = "policy.giantswarm.io/unresolved-policies"
+	LabelSource         = "policy.giantswarm.io/source"
+	SourceGSPolex       = "gspolex"
+	SourceChartOperator = "chart-operator"
 )
 
 // generateLabels generates the labels for the Kyverno Policy Exception.
@@ -58,21 +57,6 @@ func setManagedLabels(obj metav1.Object, source string) {
 	}
 	labels[LabelSource] = source
 	obj.SetLabels(labels)
-}
-
-// setAnnotation sets key to value, or removes it when value is empty.
-func setAnnotation(obj metav1.Object, key, value string) {
-	annotations := obj.GetAnnotations()
-	if value == "" {
-		delete(annotations, key)
-		obj.SetAnnotations(annotations)
-		return
-	}
-	if annotations == nil {
-		annotations = map[string]string{}
-	}
-	annotations[key] = value
-	obj.SetAnnotations(annotations)
 }
 
 // sourceOf reports the policy.giantswarm.io/source value for a CEL exception generated from p: the

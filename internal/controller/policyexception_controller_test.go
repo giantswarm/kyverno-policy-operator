@@ -333,12 +333,15 @@ var _ = Describe("Converting GSPolicyException to Kyverno Policy Exception", fun
 			Expect(k8sClient.Get(ctx, req.NamespacedName, &celException)).To(Succeed())
 		})
 
-		It("falls back to ValidatingPolicy and records unresolved names", func() {
+		It("falls back to ValidatingPolicy and records unresolved names in the gspolex status", func() {
 			_, err := r.Reconcile(ctx, req)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(k8sClient.Get(ctx, req.NamespacedName, &celException)).To(Succeed())
 			Expect(celException.Spec.PolicyRefs).To(ConsistOf(policiesv1.PolicyRef{Name: "disallow-privileged-containers", Kind: "ValidatingPolicy"}))
-			Expect(celException.Annotations).To(HaveKeyWithValue("policy.giantswarm.io/unresolved-policies", "disallow-privileged-containers"))
+			Expect(celException.Annotations).NotTo(HaveKey("policy.giantswarm.io/unresolved-policies"))
+			var live policyAPI.PolicyException
+			Expect(k8sClient.Get(ctx, req.NamespacedName, &live)).To(Succeed())
+			Expect(live.Status.UnresolvedPolicies).To(Equal([]string{"disallow-privileged-containers"}))
 		})
 
 		It("matches nothing when the gspolex has no targets", func() {
@@ -355,6 +358,7 @@ var _ = Describe("Converting GSPolicyException to Kyverno Policy Exception", fun
 			Expect(err).NotTo(HaveOccurred())
 			Expect(k8sClient.Get(ctx, req.NamespacedName, &celException)).To(Succeed())
 
+			Expect(k8sClient.Get(ctx, req.NamespacedName, &gsPolicyException)).To(Succeed())
 			gsPolicyException.Spec.Policies = []string{}
 			Expect(k8sClient.Update(ctx, &gsPolicyException)).To(Succeed())
 			_, err = r.Reconcile(ctx, req)

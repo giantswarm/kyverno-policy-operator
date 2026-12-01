@@ -2,9 +2,9 @@ package controller
 
 import (
 	"context"
-	"strings"
 	"time"
 
+	policyAPI "github.com/giantswarm/policy-api/api/v1alpha1"
 	"github.com/go-logr/logr"
 	policiesv1 "github.com/kyverno/api/api/policies.kyverno.io/v1"
 	kyvernov2 "github.com/kyverno/kyverno/api/kyverno/v2"
@@ -56,7 +56,7 @@ var (
 	legacyEnabledDesc = prometheus.NewDesc("kyverno_policy_operator_legacy_exceptions_enabled",
 		"Whether kyverno.io/v2 PolicyExceptions are being written (1) or not (0).", nil, nil)
 	unresolvedDesc = prometheus.NewDesc("kyverno_policy_operator_unresolved_policy_refs",
-		"Generated CEL exceptions referencing a policy name that matches no CEL policy.", []string{"policy"}, nil)
+		"Giant Swarm PolicyExceptions whose status lists a policy name that matches no CEL policy.", []string{"policy"}, nil)
 )
 
 // ExceptionCollector computes the exception gauges at scrape time from the labelled objects KPO
@@ -106,12 +106,27 @@ func (c *ExceptionCollector) Collect(ch chan<- prometheus.Metric) {
 		}
 	}
 
+	var gspolexes policyAPI.PolicyExceptionList
+	if err := c.Reader.List(ctx, &gspolexes); err != nil {
+		c.Log.Error(err, "unable to list Giant Swarm PolicyExceptions for metrics")
+	} else {
+		unresolved := map[string]int{}
+		for _, p := range gspolexes.Items {
+			for _, name := range p.Status.UnresolvedPolicies {
+				unresolved[name]++
+			}
+		}
+		for name, n := range unresolved {
+			ch <- prometheus.MustNewConstMetric(unresolvedDesc, prometheus.GaugeValue, float64(n), name)
+		}
+	}
+
 	var cel policiesv1.PolicyExceptionList
 	if err := c.Reader.List(ctx, &cel, managed); err != nil {
 		c.Log.Error(err, "unable to list policies.kyverno.io PolicyExceptions for metrics")
 		return
 	}
-	counts, dual, unresolved := zeroCounts(), map[string]int{}, map[string]int{}
+	counts, dual := zeroCounts(), map[string]int{}
 	if legacyListed {
 		dual = zeroCounts()
 	}
@@ -121,19 +136,11 @@ func (c *ExceptionCollector) Collect(ch chan<- prometheus.Metric) {
 		if legacyKeys[types.NamespacedName{Namespace: p.Namespace, Name: p.Name}] {
 			dual[source]++
 		}
-		for _, name := range strings.Split(p.Annotations[AnnotationUnresolvedPolicies], ",") {
-			if name != "" {
-				unresolved[name]++
-			}
-		}
 	}
 	for source, n := range counts {
 		ch <- prometheus.MustNewConstMetric(exceptionsDesc, prometheus.GaugeValue, float64(n), APICEL, source)
 	}
 	for source, n := range dual {
 		ch <- prometheus.MustNewConstMetric(dualDesc, prometheus.GaugeValue, float64(n), source)
-	}
-	for name, n := range unresolved {
-		ch <- prometheus.MustNewConstMetric(unresolvedDesc, prometheus.GaugeValue, float64(n), name)
 	}
 }

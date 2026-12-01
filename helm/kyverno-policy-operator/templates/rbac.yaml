@@ -39,6 +39,12 @@ rules:
   - apiGroups:
       - policy.giantswarm.io
     resources:
+      - policyexceptions/status
+    verbs:
+      - patch
+  - apiGroups:
+      - policy.giantswarm.io
+    resources:
       - policymanifests
     verbs:
       - get

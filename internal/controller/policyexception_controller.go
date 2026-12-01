@@ -30,6 +30,7 @@ import (
 	"github.com/go-logr/logr"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
@@ -97,7 +98,7 @@ func (r *PolicyExceptionReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	}
 
 	// Run both paths even if one fails: the legacy exception is what protects clusters today.
-	celErr := r.reconcileCEL(ctx, &gsPolicyException, namespace)
+	unresolved, celErr := r.reconcileCEL(ctx, &gsPolicyException, namespace)
 	if celErr != nil {
 		logger.Error(celErr, "CEL reconciliation failed")
 	}
@@ -105,8 +106,13 @@ func (r *PolicyExceptionReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	if legacyErr != nil {
 		logger.Error(legacyErr, "legacy reconciliation failed")
 	}
-	if celErr != nil || legacyErr != nil {
-		return ctrl.Result{}, errors.Join(celErr, legacyErr)
+	// The status comes last, so a failed status write never holds up an exception.
+	var statusErr error
+	if celErr == nil {
+		statusErr = r.writeStatus(ctx, &gsPolicyException, unresolved)
+	}
+	if celErr != nil || legacyErr != nil || statusErr != nil {
+		return ctrl.Result{}, errors.Join(celErr, legacyErr, statusErr)
 	}
 
 	return utils.JitterRequeue(DefaultRequeueDuration, r.MaxJitterPercent, r.Log), nil
@@ -132,7 +138,9 @@ func generateExceptionKinds(resourceKind string) []string {
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *PolicyExceptionReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	b := ctrl.NewControllerManagedBy(mgr).For(&policyAPI.PolicyException{}).Owns(&policiesv1.PolicyException{})
+	b := ctrl.NewControllerManagedBy(mgr).
+		For(&policyAPI.PolicyException{}, builder.WithPredicates(specChanged())).
+		Owns(&policiesv1.PolicyException{})
 	if PlanStartup(r.LegacyMode, false, nil).LegacyWatches {
 		// No predicate: status.autogen changes do not bump the ClusterPolicy's generation.
 		b = b.Owns(&kyvernov2.PolicyException{}).
