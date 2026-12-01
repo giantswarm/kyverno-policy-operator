@@ -192,6 +192,50 @@ func TestTargetsMatchConditions(t *testing.T) {
 	}
 }
 
+// TestNamespaceKind covers Namespace targets: their namespaces are compared with the Namespace's
+// own name, like legacy Kyverno does, never with a metadata.namespace field.
+func TestNamespaceKind(t *testing.T) {
+	exact := func(kind string, namespaces, names []string) []policyAPI.Target {
+		return []policyAPI.Target{{Kind: kind, Namespaces: namespaces, Names: names, NameMatch: policyAPI.NameMatchExact}}
+	}
+	prefix := []policyAPI.Target{{Kind: "Namespace", Namespaces: []string{"team-a"}}}
+	// A Namespace object with a namespace field, which Kyverno would ignore for a Namespace.
+	withNamespaceField := map[string]any{"kind": "Namespace", "metadata": map[string]any{"name": "team-b", "namespace": "team-a"}}
+	tests := []struct {
+		name    string
+		targets []policyAPI.Target
+		object  map[string]any
+		want    bool
+	}{
+		{"exact: matches the namespace by name", exact("Namespace", []string{"team-a"}, nil), obj("Namespace", "", "team-a", ""), true},
+		{"exact: another namespace", exact("Namespace", []string{"team-a"}, nil), obj("Namespace", "", "team-b", ""), false},
+		{"exact: a namespace field is ignored", exact("Namespace", []string{"team-a"}, nil), withNamespaceField, false},
+		{"exact: wildcard namespaces", exact("Namespace", []string{"team-*"}, nil), obj("Namespace", "", "team-c", ""), true},
+		{"exact: names and namespaces both on the name", exact("Namespace", []string{"team-a"}, []string{"team-a"}), obj("Namespace", "", "team-a", ""), true},
+		{"exact: no pods", exact("Namespace", []string{"team-a"}, nil), obj("Pod", "team-a", "p", ""), false},
+		{"exact: version/kind", exact("v1/Namespace", []string{"team-a"}, nil), withAPIVersion(obj("Namespace", "", "team-a", ""), "v1"), true},
+		{"exact: group/version/kind in the core group", exact("/v1/Namespace", []string{"team-a"}, nil), withAPIVersion(obj("Namespace", "", "team-a", ""), "v1"), true},
+		{"exact: any kind matches a namespace by name", exact("*", []string{"team-a"}, nil), obj("Namespace", "", "team-a", ""), true},
+		{"exact: any kind matches a pod by its namespace", exact("*", []string{"team-a"}, nil), obj("Pod", "team-a", "p", ""), true},
+		{"exact: any kind ignores a namespace's namespace field", exact("*", []string{"team-a"}, nil), withNamespaceField, false},
+		{"prefix: matches the namespace by name", prefix, obj("Namespace", "", "team-a", ""), true},
+		{"prefix: derived pods in the namespace, like legacy", prefix, obj("Pod", "team-a", "p", ""), true},
+		{"prefix: derived pods in another namespace", prefix, obj("Pod", "team-b", "p", ""), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// arrange
+			conds := translateTargetsToMatchConditions(tt.targets)
+
+			// act
+			got := eval(t, conds, tt.object, nil)
+
+			// assert
+			assert.Equal(t, tt.want, got, "expression: %s", conds[0].Expression)
+		})
+	}
+}
+
 // TestExactNameMatch covers targets with nameMatch Exact: names are matched as written, "*" and
 // "?" are anchored wildcards, and only the target kind matches.
 func TestExactNameMatch(t *testing.T) {
@@ -366,7 +410,8 @@ func TestUnsupportedTargetKinds(t *testing.T) {
 // TestTargetsMatchConditionsFormat pins the generated layout so that it stays readable in kubectl.
 func TestTargetsMatchConditionsFormat(t *testing.T) {
 	const name = `(object.metadata.?name.orValue("") != "" ? object.metadata.name : object.metadata.?generateName.orValue(""))`
-	const namespace = `(object.kind == "Namespace" ? object.metadata.?name.orValue("") : object.metadata.?namespace.orValue(""))`
+	const namespace = `object.metadata.?namespace.orValue("")`
+	const namespaceOrItself = `(object.kind == "Namespace" ? object.metadata.?name.orValue("") : object.metadata.?namespace.orValue(""))`
 	tests := []struct {
 		name    string
 		targets []policyAPI.Target
@@ -428,6 +473,30 @@ func TestTargetsMatchConditionsFormat(t *testing.T) {
 			targets: []policyAPI.Target{{Kind: "Deployment", Namespaces: []string{"default"}, Names: []string{"web"}, NameMatch: policyAPI.NameMatchExact}},
 			want: `object != null && (
   (` + namespace + ` == "default" && object.kind == "Deployment" && ` + name + ` == "web")
+)`,
+		},
+		{
+			name:    "namespace kind compares namespaces with its name",
+			targets: []policyAPI.Target{{Kind: "Namespace", Namespaces: []string{"team-a"}, NameMatch: policyAPI.NameMatchExact}},
+			want: `object != null && (
+  (object.metadata.?name.orValue("") == "team-a" && object.kind == "Namespace")
+)`,
+		},
+		{
+			name:    "namespace kind with prefix derives pods in that namespace",
+			targets: []policyAPI.Target{{Kind: "Namespace", Namespaces: []string{"team-a"}}},
+			want: `object != null && (
+  (
+    (object.metadata.?name.orValue("") == "team-a" && object.kind == "Namespace") ||
+    (` + namespace + ` == "team-a" && object.kind == "Pod")
+  )
+)`,
+		},
+		{
+			name:    "any kind with namespaces",
+			targets: []policyAPI.Target{{Kind: "*", Namespaces: []string{"team-a"}, NameMatch: policyAPI.NameMatchExact}},
+			want: `object != null && (
+  (` + namespaceOrItself + ` == "team-a")
 )`,
 		},
 		{
@@ -545,6 +614,8 @@ func TestMatchConditionsCompileInKyvernoEnv(t *testing.T) {
 	for name, conds := range map[string][]admissionregistrationv1.MatchCondition{
 		"targets":        translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Deployment", Namespaces: []string{"default", "team-*"}, Names: []string{"a", "b-*", "c?d"}}}),
 		"namespaces":     translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Namespace", Namespaces: []string{"team-a", "team-*"}}}),
+		"namespace kind": translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Namespace", Namespaces: []string{"team-a"}, NameMatch: policyAPI.NameMatchExact}, {Kind: "v1/Namespace", Namespaces: []string{"team-*"}, Names: []string{"team-?"}}}),
+		"any kind":       translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "*", Namespaces: []string{"team-a"}, Names: []string{"x"}}}),
 		"kind formats":   translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "apps/v1/Deployment"}, {Kind: "v1/Pod"}, {Kind: "/v*/Pod"}, {Kind: "*"}, {Kind: "Deploy*"}}),
 		"exact":          translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Pod", Namespaces: []string{"default"}, Names: []string{"a", "b-*", "c?d"}, NameMatch: policyAPI.NameMatchExact}}),
 		"escaping":       translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Deployment", Namespaces: []string{`n"s\`}, Names: []string{`a"b\c`, `a"b\?`}}, {Kind: "Pod", Names: []string{`a"b\`}}}),

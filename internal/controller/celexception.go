@@ -21,8 +21,14 @@ const (
 // such as Pods created by a ReplicaSet.
 const objectName = `(object.metadata.?name.orValue("") != "" ? object.metadata.name : object.metadata.?generateName.orValue(""))`
 
-// objectNamespace is a Namespace's own name, as in Kyverno's namespace matching for legacy exceptions.
-const objectNamespace = `(object.kind == "Namespace" ? object.metadata.?name.orValue("") : object.metadata.?namespace.orValue(""))`
+// Target namespaces are compared with the object's namespace, and for a Namespace with its own
+// name, as in Kyverno's namespace matching for legacy exceptions. A wildcard kind decides by the
+// object's kind.
+const (
+	objectNamespace         = `object.metadata.?namespace.orValue("")`
+	namespaceName           = `object.metadata.?name.orValue("")`
+	objectNamespaceOrItself = `(object.kind == "Namespace" ? ` + namespaceName + ` : ` + objectNamespace + `)`
+)
 
 // translateTargetsToMatchConditions turns gspolex targets into one CEL match condition that is true
 // when any target matches, with one target per line. A null object (DELETE) never matches, and no
@@ -72,18 +78,37 @@ func targetExpression(target policyAPI.Target) (string, bool) {
 		names = formatNames(names)
 	}
 	name := anyPattern(objectName, names)
-	namespace := anyPattern(objectNamespace, target.Namespaces)
+	namespace := anyPattern(namespaceOf(kind), target.Namespaces)
 	own := allOf(apiVersionPattern(group, version), kindPattern(kind), name)
 	kinds := generateExceptionKinds(kind)
 	if exact || len(kinds) == 1 {
 		return "(" + allOf(namespace, own) + ")", true
 	}
+	// The derived kinds are namespaced, so they always use the object's namespace.
+	derivedNamespace := anyPattern(objectNamespace, target.Namespaces)
 	derived := allOf(oneOf("object.kind", kinds[1:]), name)
+	if namespace != derivedNamespace {
+		return "(\n  (" + allOf(namespace, own) + ") ||\n  (" + allOf(derivedNamespace, derived) + ")\n)", true
+	}
 	clause := "(\n  (" + own + ") ||\n  (" + derived + ")\n)"
 	if namespace == "" {
 		return clause, true
 	}
 	return "(" + namespace + " && " + clause + ")", true
+}
+
+// namespaceOf is the value a target's namespaces are compared with for objects of the target kind:
+// a Namespace's own name, the object's namespace, or for a wildcard kind either one, depending on
+// the object's kind.
+func namespaceOf(kind string) string {
+	switch {
+	case kind == "Namespace":
+		return namespaceName
+	case strings.ContainsAny(kind, "*?"):
+		return objectNamespaceOrItself
+	default:
+		return objectNamespace
+	}
 }
 
 // kindPattern matches object.kind, or any kind for "*".
@@ -146,11 +171,11 @@ func oneOf(value string, values []string) string {
 	return fmt.Sprintf("%s in [%s]", value, quoteAll(values))
 }
 
-// allOf joins the non-empty clauses with &&, and is true when there are none.
+// allOf joins the clauses with &&, leaving out empty and "true" ones, and is true when none are left.
 func allOf(clauses ...string) string {
 	nonEmpty := make([]string, 0, len(clauses))
 	for _, clause := range clauses {
-		if clause != "" {
+		if clause != "" && clause != "true" {
 			nonEmpty = append(nonEmpty, clause)
 		}
 	}
