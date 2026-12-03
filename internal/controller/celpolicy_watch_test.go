@@ -34,11 +34,11 @@ var _ = Describe("CEL policy watch", func() {
 		})
 		Expect(err).NotTo(HaveOccurred())
 		Expect((&controller.PolicyExceptionReconciler{
-			Client:               mgr.GetClient(),
-			Scheme:               mgr.GetScheme(),
-			DestinationNamespace: "default",
-			MaxJitterPercent:     maxJitterPercent,
-			LegacyMode:           controller.LegacyAbsent,
+			Client:                mgr.GetClient(),
+			Scheme:                mgr.GetScheme(),
+			DestinationNamespaces: []string{"default"},
+			MaxJitterPercent:      maxJitterPercent,
+			LegacyMode:            controller.LegacyAbsent,
 		}).SetupWithManager(mgr)).To(Succeed())
 		mgrCtx, stop := context.WithCancel(context.Background())
 		DeferCleanup(stop)

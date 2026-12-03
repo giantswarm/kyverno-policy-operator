@@ -80,7 +80,7 @@ func TestReconcileStatusWriteFails(t *testing.T) {
 			c := fake.NewClientBuilder().WithScheme(s).
 				WithObjects(gspolex, disallowPrivileged()).
 				WithInterceptorFuncs(failStatusApply(tt.err)).Build()
-			r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespace: gspolex.Namespace, MaxJitterPercent: 10, LegacyMode: LegacyWrite}
+			r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespaces: []string{gspolex.Namespace}, MaxJitterPercent: 10, LegacyMode: LegacyWrite}
 
 			// act
 			_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(gspolex)})

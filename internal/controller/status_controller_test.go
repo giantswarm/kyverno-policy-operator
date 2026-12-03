@@ -80,11 +80,11 @@ var _ = Describe("gspolex status", func() {
 
 	BeforeEach(func() {
 		r = &controller.PolicyExceptionReconciler{
-			Client:               k8sClient,
-			Scheme:               scheme.Scheme,
-			DestinationNamespace: "default",
-			MaxJitterPercent:     maxJitterPercent,
-			LegacyMode:           controller.LegacyWrite,
+			Client:                k8sClient,
+			Scheme:                scheme.Scheme,
+			DestinationNamespaces: []string{"default"},
+			MaxJitterPercent:      maxJitterPercent,
+			LegacyMode:            controller.LegacyWrite,
 		}
 		gspolex = &policyAPI.PolicyException{
 			ObjectMeta: metav1.ObjectMeta{Name: "status-gspolex", Namespace: "default"},

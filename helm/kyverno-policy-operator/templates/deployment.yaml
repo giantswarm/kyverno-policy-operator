@@ -57,6 +57,9 @@ spec:
         {{- if .Values.policyOperator.destinationNamespace }}
           - --destination-namespace={{ .Values.policyOperator.destinationNamespace }}
         {{- end }}
+        {{- with .Values.policyOperator.celOnlyNamespaces }}
+          - --cel-only-namespaces={{ join "," . }}
+        {{- end }}
         {{- if .Values.policyOperator.chartOperatorExceptionKinds }}
           - --chart-operator-exception-kinds={{ .Values.policyOperator.chartOperatorExceptionKinds | join "," }}
         {{- end }}

@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"slices"
 
 	policyAPI "github.com/giantswarm/policy-api/api/v1alpha1"
 	kyvernov1 "github.com/kyverno/kyverno/api/kyverno/v1"
@@ -61,7 +62,8 @@ func DeleteLegacyChartOperatorBypass(ctx context.Context, c client.Client) error
 
 // reconcileLegacy keeps the kyverno.io/v2 PolicyException for a gspolex. It lists the policies that
 // exist as ClusterPolicies, and keeps the existing entry of a policy whose ClusterPolicy is missing.
-// It deletes the exception when no entry is left or legacy exceptions are switched off.
+// It deletes the exception when no entry is left, legacy exceptions are switched off, or the gspolex
+// is in a CEL-only namespace.
 func (r *PolicyExceptionReconciler) reconcileLegacy(ctx context.Context, gspolex *policyAPI.PolicyException, namespace string) error {
 	logger := log.FromContext(ctx).WithValues("gspolex", client.ObjectKeyFromObject(gspolex))
 
@@ -76,6 +78,8 @@ func (r *PolicyExceptionReconciler) reconcileLegacy(ctx context.Context, gspolex
 	switch {
 	case r.LegacyMode == LegacyCleanup:
 		logger.V(1).Info("legacy exceptions switched off")
+	case slices.Contains(r.CELOnlyNamespaces, gspolex.Namespace):
+		logger.V(1).Info("gspolex is in a CEL-only namespace, no legacy exception")
 	case len(targets) == 0:
 		// A legacy exception without resource filters would match every resource.
 		logger.V(1).Info("gspolex has no usable targets, skipping legacy exception")

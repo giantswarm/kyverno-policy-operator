@@ -71,7 +71,7 @@ func TestReconcileWritesLegacyWhenCELFails(t *testing.T) {
 			},
 		}).Build()
 
-	r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespace: "policy-exceptions", MaxJitterPercent: 10, LegacyMode: LegacyWrite}
+	r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespaces: []string{"policy-exceptions"}, MaxJitterPercent: 10, LegacyMode: LegacyWrite}
 	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "policy-exceptions", Name: "app"}})
 	if !errors.Is(err, errCEL) {
 		t.Fatalf("got error %v, want the CEL write error", err)
@@ -91,7 +91,7 @@ func TestReconcileLegacyAbsent(t *testing.T) {
 	s := newScheme(t, policyAPI.AddToScheme, policiesv1.Install)
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(testGSPolex()).Build()
 
-	r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespace: "policy-exceptions", MaxJitterPercent: 10, LegacyMode: LegacyAbsent}
+	r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespaces: []string{"policy-exceptions"}, MaxJitterPercent: 10, LegacyMode: LegacyAbsent}
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "policy-exceptions", Name: "app"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestReconcileErrors(t *testing.T) {
 			counter := GenerationErrors.WithLabelValues(tt.api, tt.reason)
 			before := testutil.ToFloat64(counter)
 
-			r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespace: "policy-exceptions", MaxJitterPercent: 10, LegacyMode: LegacyWrite}
+			r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespaces: []string{"policy-exceptions"}, MaxJitterPercent: 10, LegacyMode: LegacyWrite}
 			_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(gspolex)})
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("got error %v, want one containing %q", err, tt.wantErr)
@@ -221,7 +221,7 @@ func TestReconcileCELSource(t *testing.T) {
 			gspolex.Labels = tt.labels
 			gspolex.Annotations = map[string]string{"policy.giantswarm.io/migrated-from": "team-a/app"}
 			c := fake.NewClientBuilder().WithScheme(s).WithObjects(gspolex).WithStatusSubresource(gspolex).Build()
-			r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespace: "policy-exceptions", MaxJitterPercent: 10, LegacyMode: LegacyAbsent}
+			r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespaces: []string{"policy-exceptions"}, MaxJitterPercent: 10, LegacyMode: LegacyAbsent}
 
 			// act
 			_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(gspolex)})
@@ -257,7 +257,7 @@ func TestReconcileEmptyTargetNames(t *testing.T) {
 			gspolex.Spec.Targets = []policyAPI.Target{{Kind: "ConfigMap", Namespaces: []string{"team-a"}, Names: tt.names}}
 			c := fake.NewClientBuilder().WithScheme(s).
 				WithObjects(gspolex, &kyvernov1.ClusterPolicy{ObjectMeta: metav1.ObjectMeta{Name: "disallow-privileged"}}).Build()
-			r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespace: "policy-exceptions", MaxJitterPercent: 10, LegacyMode: LegacyWrite}
+			r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespaces: []string{"policy-exceptions"}, MaxJitterPercent: 10, LegacyMode: LegacyWrite}
 			if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key}); err != nil {
 				t.Fatal(err)
 			}
@@ -322,7 +322,7 @@ func TestReconcileSkipsGSPolexOutsideDestinationNamespace(t *testing.T) {
 			other.Namespace = "team-b"
 			c := fake.NewClientBuilder().WithScheme(s).
 				WithObjects(owner, other, &kyvernov1.ClusterPolicy{ObjectMeta: metav1.ObjectMeta{Name: "disallow-privileged"}}).Build()
-			r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespace: "policy-exceptions", MaxJitterPercent: 10, LegacyMode: LegacyWrite}
+			r := &PolicyExceptionReconciler{Client: c, Scheme: s, Log: logr.Discard(), DestinationNamespaces: []string{"policy-exceptions"}, MaxJitterPercent: 10, LegacyMode: LegacyWrite}
 			_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(owner)})
 			require.NoError(t, err)
 			var celBefore policiesv1.PolicyException

@@ -259,6 +259,9 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "celOnlyNamespaces": {
+                    "type": "array"
+                },
                 "chartOperatorExceptionKinds": {
                     "type": "array",
                     "items": {

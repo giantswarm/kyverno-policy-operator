@@ -19,6 +19,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"slices"
 
 	policyAPI "github.com/giantswarm/policy-api/api/v1alpha1"
 	policiesv1 "github.com/kyverno/api/api/policies.kyverno.io/v1"
@@ -51,12 +52,17 @@ const (
 // PolicyExceptionReconciler reconciles a PolicyException object
 type PolicyExceptionReconciler struct {
 	client.Client
-	Scheme               *runtime.Scheme
-	Log                  logr.Logger
-	DestinationNamespace string
-	Background           bool
-	MaxJitterPercent     int
-	LegacyMode           LegacyMode
+	Scheme *runtime.Scheme
+	Log    logr.Logger
+	// DestinationNamespaces lists the namespaces whose gspolexes are reconciled. Empty means every
+	// namespace. The Kyverno PolicyExceptions are written next to their gspolex.
+	DestinationNamespaces []string
+	// CELOnlyNamespaces lists the namespaces whose gspolexes get only a policies.kyverno.io
+	// PolicyException, and no kyverno.io/v2 one.
+	CELOnlyNamespaces []string
+	Background        bool
+	MaxJitterPercent  int
+	LegacyMode        LegacyMode
 }
 
 //+kubebuilder:rbac:groups=policy.giantswarm.io,resources=policyexceptions,verbs=get;list;watch;create;update;patch;delete
@@ -85,17 +91,11 @@ func (r *PolicyExceptionReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	// Define namespace
-	var namespace string
-	if r.DestinationNamespace == "" {
-		namespace = gsPolicyException.Namespace
-	} else {
-		namespace = r.DestinationNamespace
-	}
-	// A gspolex cannot own exceptions in another namespace, and must not delete the ones that belong
-	// to the same-name gspolex in the destination namespace.
-	if gsPolicyException.Namespace != namespace {
-		logger.Info("gspolex is not in the destination namespace, skipping", "destinationNamespace", namespace)
+	// The exceptions are written next to the gspolex, which owns them. A gspolex outside the
+	// destination namespaces is left alone, and so are the exceptions it may have from before.
+	namespace := gsPolicyException.Namespace
+	if len(r.DestinationNamespaces) > 0 && !slices.Contains(r.DestinationNamespaces, namespace) {
+		logger.Info("gspolex is not in a destination namespace, skipping", "destinationNamespaces", r.DestinationNamespaces)
 		return ctrl.Result{}, nil
 	}
 

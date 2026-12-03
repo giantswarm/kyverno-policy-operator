@@ -30,7 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add `.golangci.yml` so `goconst` does not flag repeated fixture strings in table-driven tests.
 - Write a `policies.kyverno.io/v1` PolicyException next to the `kyverno.io/v2` one per Giant Swarm PolicyException, plus a CEL chart-operator bypass, so exceptions survive the move to CEL policies. New `--legacy-exceptions` switch (Helm `policyOperator.legacyExceptions`); the operator starts without the legacy Kyverno CRDs. See [docs](docs/cel-policy-exceptions.md) and [#306](https://github.com/giantswarm/kyverno-policy-operator/pull/306).
-  - `targets[].nameMatch`: `Prefix` (default) keeps `name*` matching; `Exact` matches names as written, only for the target kind.
+  - `targets[].match`: `Workload` (default) keeps `name*` matching and the derived ReplicaSets, Jobs and Pods; `Exact` matches names as written, only for the target kind.
+  - `--destination-namespace` takes a comma-separated list; exceptions are written next to each gspolex.
+  - `--cel-only-namespaces` (Helm `policyOperator.celOnlyNamespaces`): gspolexes there get only the `policies.kyverno.io` PolicyException.
   - The gspolex status reports `unresolvedPolicies` and a `PoliciesResolved` condition (`Resolved`, `NotMigrated`, `PolicyNotFound`).
   - Adds migration metrics and a `monitoring.podMonitor`. CEL match conditions need Kubernetes 1.28 or newer.
 

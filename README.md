@@ -71,12 +71,13 @@ spec:
 ## CEL PolicyExceptions
 
 Next to the `kyverno.io/v2` PolicyException, the operator writes a `policies.kyverno.io/v1`
-PolicyException for the CEL-based Kyverno policies. Each target can set `nameMatch: Exact` to match
-only the target kind with the names as written; the default, `Prefix`, keeps the `name*` matching
-shown above. The operator reports policies that match no CEL policy in the gspolex status.
+PolicyException for the CEL-based Kyverno policies. Each target can set `match: Exact` to match
+only the target kind with the names as written; the default, `Workload`, keeps the `name*` matching
+and the derived kinds shown above. The operator reports policies that match no CEL policy in the gspolex status.
 
 See [docs/cel-policy-exceptions.md](docs/cel-policy-exceptions.md) for how targets are matched,
-the status fields, labels, the chart-operator bypass, `--legacy-exceptions` and the metrics.
+the status fields, labels, the chart-operator bypass, `--destination-namespace`,
+`--cel-only-namespaces`, `--legacy-exceptions` and the metrics.
 
 ## Installing
 

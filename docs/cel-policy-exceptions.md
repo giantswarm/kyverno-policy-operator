@@ -12,9 +12,31 @@ PolicyException (gspolex), both named after it:
   exists yet, it falls back to `ValidatingPolicy` and the gspolex status lists the name as
   unresolved (see [Status](#status)).
 
-Both are written in the destination namespace (`--destination-namespace`). A gspolex in any other
-namespace is skipped: it cannot own objects there, and would otherwise touch the exceptions of the
-gspolex with the same name in the destination namespace.
+Both are written next to the gspolex, in its namespace.
+
+## Namespaces
+
+- **`--destination-namespace`** (Helm `policyOperator.destinationNamespace`) lists the namespaces
+  whose gspolexes are reconciled, comma-separated. A gspolex in any other namespace is skipped, and
+  exceptions it got before stay until it is deleted. PolicyManifests are written to the first
+  namespace in the list.
+- **`--cel-only-namespaces`** (Helm `policyOperator.celOnlyNamespaces`, a list) gives the gspolexes
+  in those namespaces only the `policies.kyverno.io/v1` PolicyException. A `kyverno.io/v2` one
+  generated for them before is deleted. Status is written as usual. A namespace must also be in
+  `--destination-namespace` to be reconciled at all.
+- **`--legacy-exceptions=false`** does the same for every namespace, and also deletes the legacy
+  chart-operator bypass (see [`--legacy-exceptions`](#--legacy-exceptions)).
+
+exception-recommender writes its bridges to `policy-exceptions-migrated`. They only take effect
+when that namespace is in both lists. Their legacy source keeps covering the ClusterPolicies, so a
+bridge only needs the CEL exception:
+
+```yaml
+policyOperator:
+  destinationNamespace: "policy-exceptions,policy-exceptions-migrated"
+  celOnlyNamespaces:
+    - policy-exceptions-migrated
+```
 
 When a ClusterPolicy is deleted, for example while it is being replaced, the `kyverno.io/v2`
 PolicyException keeps its entry for that policy, with the rules it had, until the ClusterPolicy is
@@ -35,15 +57,15 @@ periodic reconcile, every 5 minutes, still picks it up.
 
 Status-only changes of a gspolex do not trigger a reconcile.
 
-## Name matching
+## What a target covers
 
-Each target has a `nameMatch` field, `Prefix` (the default, also when empty) or `Exact`. Both
+Each target has a `match` field, `Workload` (the default, also when empty) or `Exact`. Both
 exceptions follow it the same way:
 
-- **`Prefix`** keeps the legacy behaviour. Every name is cut to 58 characters and gets a trailing
-  `*`, so `app` matches `app`, `app-1` and `app10`. It applies to the target kind and to the kinds
-  its controller creates: ReplicaSet and Pod for a Deployment, Job and Pod for a CronJob, and Pod for
-  any other kind but Pod.
+- **`Workload`** keeps the legacy behaviour: the named workload and what it creates. Every name is
+  cut to 58 characters and gets a trailing `*`, so `app` matches `app`, `app-1` and `app10`. It
+  applies to the target kind and to the kinds its controller creates: ReplicaSet and Pod for a
+  Deployment, Job and Pod for a CronJob, and Pod for any other kind but Pod.
 - **`Exact`** matches the names as written, and only the target kind. `*` and `?` are wildcards,
   anchored at both ends: `app-*` matches `app-1` but not `my-app-1`. Use it when the target kind is
   the only kind to exempt, for example a Pod with a fixed name.
@@ -52,14 +74,14 @@ exceptions follow it the same way:
 targets:
 - kind: Deployment
   namespaces: [default]
-  names: [my-custom-operator]        # Prefix: also its ReplicaSets and Pods
+  names: [my-custom-operator]        # Workload: also its ReplicaSets and Pods
 - kind: Pod
   namespaces: [default]
   names: [debug-shell]
-  nameMatch: Exact                   # only the Pod "debug-shell"
+  match: Exact                       # only the Pod "debug-shell"
 ```
 
-PolicyManifests ignore `nameMatch` and always use `Prefix`.
+PolicyManifests ignore `match` and always use `Workload`.
 
 ## Other target fields in CEL exceptions
 
@@ -67,7 +89,7 @@ The `policies.kyverno.io/v1` PolicyException turns the targets into one CEL matc
 
 - **Namespaces** are compared with the object's namespace. For target kind `Namespace` they are
   compared with the Namespace's own name, as Kyverno does: a `Namespace` target with
-  `namespaces: [team-a]` matches the Namespace `team-a`. With `Prefix`, the Pods derived from such
+  `namespaces: [team-a]` matches the Namespace `team-a`. With `Workload`, the Pods derived from such
   a target are matched by their namespace. A wildcard kind such as `*` compares a Namespace by its
   name and any other object by its namespace.
 - **Kinds** use Kyverno's format. `Deployment` matches the kind in any API group,

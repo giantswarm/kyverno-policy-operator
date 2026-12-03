@@ -66,8 +66,14 @@ resources:
     memory: 220Mi
 
 policyOperator:
-  # Set where to install PolicyExceptions
+  # Comma-separated namespaces whose Giant Swarm PolicyExceptions are reconciled. The Kyverno
+  # PolicyExceptions are written next to each Giant Swarm PolicyException. PolicyManifests are
+  # written to the first namespace.
   destinationNamespace: "policy-exceptions"
+  # Namespaces whose Giant Swarm PolicyExceptions get only a policies.kyverno.io PolicyException,
+  # no kyverno.io/v2 one. One generated for them before is deleted. legacyExceptions: false does
+  # this for every namespace. A namespace only takes effect when it is also in destinationNamespace.
+  celOnlyNamespaces: []
   # Reconcile PolicyManifests into kyverno.io/v2 PolicyExceptions. Off: policy-meta-operator, which
   # produces PolicyManifests, is not in use. Only takes effect while legacy exceptions are written.
   enablePolicyManifests: false

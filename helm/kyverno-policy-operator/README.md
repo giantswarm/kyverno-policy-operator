@@ -41,6 +41,7 @@ A Helm chart for kyverno-policy-operator, which creates PolicyExceptions based o
 | resources.limits.cpu | string | `"100m"` |  |
 | resources.limits.memory | string | `"220Mi"` |  |
 | policyOperator.destinationNamespace | string | `"policy-exceptions"` |  |
+| policyOperator.celOnlyNamespaces | list | `[]` |  |
 | policyOperator.enablePolicyManifests | bool | `false` |  |
 | policyOperator.exceptionBackgroundMode | bool | `true` |  |
 | policyOperator.legacyExceptions | bool | `true` |  |

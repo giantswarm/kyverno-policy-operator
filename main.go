@@ -33,6 +33,7 @@ import (
 	policyAPI "github.com/giantswarm/policy-api/api/v1alpha1"
 
 	"github.com/giantswarm/kyverno-policy-operator/internal/controller"
+	"github.com/giantswarm/kyverno-policy-operator/internal/utils"
 
 	kyvernov2 "github.com/kyverno/kyverno/api/kyverno/v2"
 
@@ -69,6 +70,7 @@ func main() {
 	var enableLeaderElection bool
 	var probeAddr string
 	var destinationNamespace string
+	var celOnlyNamespace string
 	var backgroundMode bool
 	var polmanEnabled bool
 	var chartOperatorExceptionKinds []string
@@ -77,7 +79,10 @@ func main() {
 	policyCache := controller.NewPolicyCache()
 
 	// Flags
-	flag.StringVar(&destinationNamespace, "destination-namespace", "", "The namespace where the Kyverno PolicyExceptions will be created. Defaults to GS PolicyException namespace.")
+	flag.StringVar(&destinationNamespace, "destination-namespace", "",
+		"Comma-separated namespaces whose Giant Swarm PolicyExceptions are reconciled. The Kyverno PolicyExceptions are written next to each Giant Swarm PolicyException. PolicyManifests are written to the first namespace.")
+	flag.StringVar(&celOnlyNamespace, "cel-only-namespaces", "",
+		"Comma-separated namespaces whose Giant Swarm PolicyExceptions get only a policies.kyverno.io PolicyException. A kyverno.io/v2 PolicyException generated for them before is deleted. --legacy-exceptions=false does this for every namespace.")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "The address the metric endpoint binds to.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
 	flag.BoolVar(&enableLeaderElection, "leader-elect", false,
@@ -105,10 +110,12 @@ func main() {
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
-	if destinationNamespace == "" {
+	destinationNamespaces := utils.ParseNamespaces(destinationNamespace)
+	if len(destinationNamespaces) == 0 {
 		fmt.Println("Error: The destination-namespace flag is required")
 		os.Exit(2) // The flag package uses 2 as the exit code when the program is terminated due to a flag parsing error
 	}
+	celOnlyNamespaces := utils.ParseNamespaces(celOnlyNamespace)
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
@@ -140,7 +147,8 @@ func main() {
 		setupLog.Error(err, "unable to detect Kyverno legacy CRDs")
 		os.Exit(1)
 	}
-	setupLog.Info("legacy PolicyExceptions", "mode", legacyMode)
+	setupLog.Info("legacy PolicyExceptions", "mode", legacyMode, "celOnlyNamespaces", celOnlyNamespaces)
+	setupLog.Info("reconciling Giant Swarm PolicyExceptions", "destinationNamespaces", destinationNamespaces)
 	startup := controller.PlanStartup(legacyMode, polmanEnabled, chartOperatorExceptionKinds)
 
 	metrics.Registry.MustRegister(controller.GenerationErrors, &controller.ExceptionCollector{
@@ -161,13 +169,14 @@ func main() {
 	}
 
 	if err = (&controller.PolicyExceptionReconciler{
-		Client:               mgr.GetClient(),
-		Scheme:               mgr.GetScheme(),
-		Log:                  ctrl.Log.WithName("policyexception"),
-		DestinationNamespace: destinationNamespace,
-		Background:           backgroundMode,
-		LegacyMode:           legacyMode,
-		MaxJitterPercent:     maxJitterPercent,
+		Client:                mgr.GetClient(),
+		Scheme:                mgr.GetScheme(),
+		Log:                   ctrl.Log.WithName("policyexception"),
+		DestinationNamespaces: destinationNamespaces,
+		CELOnlyNamespaces:     celOnlyNamespaces,
+		Background:            backgroundMode,
+		LegacyMode:            legacyMode,
+		MaxJitterPercent:      maxJitterPercent,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "PolicyException")
 		os.Exit(1)
@@ -182,7 +191,7 @@ func main() {
 			Client:               mgr.GetClient(),
 			Scheme:               mgr.GetScheme(),
 			Log:                  ctrl.Log.WithName("policymanifest"),
-			DestinationNamespace: destinationNamespace,
+			DestinationNamespace: destinationNamespaces[0],
 			Background:           backgroundMode,
 			PolicyCache:          policyCache,
 			MaxJitterPercent:     maxJitterPercent,

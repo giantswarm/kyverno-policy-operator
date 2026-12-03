@@ -52,13 +52,13 @@ var _ = Describe("Converting GSPolicyException to Kyverno Policy Exception", fun
 	BeforeEach(func() {
 		// We initialize the Policy Exception Reconciler first.
 		r = &controller.PolicyExceptionReconciler{
-			Client:               k8sClient,
-			Scheme:               scheme.Scheme,
-			Log:                  logger,
-			DestinationNamespace: "default",
-			Background:           false,
-			MaxJitterPercent:     maxJitterPercent,
-			LegacyMode:           controller.LegacyWrite,
+			Client:                k8sClient,
+			Scheme:                scheme.Scheme,
+			Log:                   logger,
+			DestinationNamespaces: []string{"default"},
+			Background:            false,
+			MaxJitterPercent:      maxJitterPercent,
+			LegacyMode:            controller.LegacyWrite,
 		}
 
 		logger := zap.New(zap.WriteTo(GinkgoWriter), zap.UseDevMode(true))
@@ -179,9 +179,9 @@ var _ = Describe("Converting GSPolicyException to Kyverno Policy Exception", fun
 		})
 	})
 
-	Context("When a target has nameMatch Exact", func() {
+	Context("When a target has match Exact", func() {
 		It("writes a legacy exception with the names as written and only the target kind", func() {
-			gsPolicyException.Spec.Targets[0].NameMatch = policyAPI.NameMatchExact
+			gsPolicyException.Spec.Targets[0].Match = policyAPI.TargetMatchExact
 			Expect(k8sClient.Update(ctx, &gsPolicyException)).To(Succeed())
 
 			_, err := r.Reconcile(ctx, req)
@@ -191,6 +191,22 @@ var _ = Describe("Converting GSPolicyException to Kyverno Policy Exception", fun
 			Expect(kyvernoPolicyException.Spec.Match.Any).To(HaveLen(1))
 			Expect(kyvernoPolicyException.Spec.Match.Any[0].Kinds).To(Equal([]string{"Deployment"}))
 			Expect(kyvernoPolicyException.Spec.Match.Any[0].Names).To(Equal([]string{"test-app-1"}))
+		})
+	})
+
+	Context("When the gspolex namespace becomes CEL-only", func() {
+		It("deletes the legacy exception and keeps the CEL exception", func() {
+			_, err := r.Reconcile(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(k8sClient.Get(ctx, req.NamespacedName, &kyvernoPolicyException)).To(Succeed())
+
+			r.CELOnlyNamespaces = []string{req.Namespace}
+			_, err = r.Reconcile(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+
+			err = k8sClient.Get(ctx, req.NamespacedName, &kyvernov2.PolicyException{})
+			Expect(apierrors.IsNotFound(err)).To(BeTrue())
+			Expect(k8sClient.Get(ctx, req.NamespacedName, &policiesv1.PolicyException{})).To(Succeed())
 		})
 	})
 

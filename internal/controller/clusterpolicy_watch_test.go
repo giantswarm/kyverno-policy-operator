@@ -34,11 +34,11 @@ var _ = Describe("ClusterPolicy watch", func() {
 		})
 		Expect(err).NotTo(HaveOccurred())
 		Expect((&controller.PolicyExceptionReconciler{
-			Client:               mgr.GetClient(),
-			Scheme:               mgr.GetScheme(),
-			DestinationNamespace: "default",
-			MaxJitterPercent:     maxJitterPercent,
-			LegacyMode:           controller.LegacyWrite,
+			Client:                mgr.GetClient(),
+			Scheme:                mgr.GetScheme(),
+			DestinationNamespaces: []string{"default"},
+			MaxJitterPercent:      maxJitterPercent,
+			LegacyMode:            controller.LegacyWrite,
 		}).SetupWithManager(mgr)).To(Succeed())
 		mgrCtx, stop := context.WithCancel(context.Background())
 		DeferCleanup(stop)
