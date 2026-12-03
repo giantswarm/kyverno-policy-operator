@@ -39,7 +39,35 @@ rules:
   - apiGroups:
       - policy.giantswarm.io
     resources:
+      - policyexceptions/status
+    verbs:
+      - patch
+  - apiGroups:
+      - policy.giantswarm.io
+    resources:
       - policymanifests
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - policies.kyverno.io
+    resources:
+      - policyexceptions
+    verbs:
+      - create
+      - get
+      - list
+      - watch
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - policies.kyverno.io
+    resources:
+      - validatingpolicies
+      - mutatingpolicies
+      - imagevalidatingpolicies
     verbs:
       - get
       - list

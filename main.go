@@ -17,6 +17,7 @@ limitations under the License.
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -27,9 +28,12 @@ import (
 
 	kyvernov1 "github.com/kyverno/kyverno/api/kyverno/v1"
 
+	policiesv1 "github.com/kyverno/api/api/policies.kyverno.io/v1"
+
 	policyAPI "github.com/giantswarm/policy-api/api/v1alpha1"
 
 	"github.com/giantswarm/kyverno-policy-operator/internal/controller"
+	"github.com/giantswarm/kyverno-policy-operator/internal/utils"
 
 	kyvernov2 "github.com/kyverno/kyverno/api/kyverno/v2"
 
@@ -39,8 +43,10 @@ import (
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
+	"sigs.k8s.io/controller-runtime/pkg/metrics"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	//+kubebuilder:scaffold:imports
 )
@@ -53,6 +59,7 @@ var (
 func init() {
 	utilruntime.Must(kyvernov2.Install(scheme))
 	utilruntime.Must(kyvernov1.Install(scheme))
+	utilruntime.Must(policiesv1.Install(scheme))
 	utilruntime.Must(policyAPI.AddToScheme(scheme))
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	//+kubebuilder:scaffold:scheme
@@ -63,14 +70,19 @@ func main() {
 	var enableLeaderElection bool
 	var probeAddr string
 	var destinationNamespace string
+	var celOnlyNamespace string
 	var backgroundMode bool
 	var polmanEnabled bool
 	var chartOperatorExceptionKinds []string
 	var maxJitterPercent int
-	policyCache := make(map[string]kyvernov1.ClusterPolicy)
+	var legacyExceptions bool
+	policyCache := controller.NewPolicyCache()
 
 	// Flags
-	flag.StringVar(&destinationNamespace, "destination-namespace", "", "The namespace where the Kyverno PolicyExceptions will be created. Defaults to GS PolicyException namespace.")
+	flag.StringVar(&destinationNamespace, "destination-namespace", "",
+		"Comma-separated namespaces whose Giant Swarm PolicyExceptions are reconciled. The Kyverno PolicyExceptions are written next to each Giant Swarm PolicyException. PolicyManifests are written to the first namespace.")
+	flag.StringVar(&celOnlyNamespace, "cel-only-namespaces", "",
+		"Comma-separated namespaces whose Giant Swarm PolicyExceptions get only a policies.kyverno.io PolicyException. A kyverno.io/v2 PolicyException generated for them before is deleted. --legacy-exceptions=false does this for every namespace.")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "The address the metric endpoint binds to.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
 	flag.BoolVar(&enableLeaderElection, "leader-elect", false,
@@ -80,7 +92,7 @@ func main() {
 		Development: false,
 	}
 	flag.BoolVar(&backgroundMode, "background-mode", false,
-		"Enable PolicyException background mode. If true, failing resources have a status of 'skip' in reports, instead of 'fail'. Defaults to false.",
+		"Enable background mode on the generated kyverno.io/v2 PolicyExceptions. If true, failing resources have a status of 'skip' in reports, instead of 'fail'. Has no effect on policies.kyverno.io PolicyExceptions. Defaults to false.",
 	)
 	flag.BoolVar(&polmanEnabled, "enable-policy-manifests", false, "Enable PolicyManifests reconciliation.")
 	flag.Func("chart-operator-exception-kinds",
@@ -93,13 +105,17 @@ func main() {
 			return nil
 		})
 	flag.IntVar(&maxJitterPercent, "max-jitter-percent", 10, "Spreads out re-queue interval by +/- this amount to spread load.")
+	flag.BoolVar(&legacyExceptions, "legacy-exceptions", true,
+		"Write kyverno.io/v2 PolicyExceptions next to the policies.kyverno.io ones. When false, the kyverno.io/v2 PolicyExceptions generated from Giant Swarm PolicyExceptions and the legacy chart-operator bypass are deleted; those generated from PolicyManifests are not. Ignored when the kyverno.io CRDs are not installed.")
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
-	if destinationNamespace == "" {
+	destinationNamespaces := utils.ParseNamespaces(destinationNamespace)
+	if len(destinationNamespaces) == 0 {
 		fmt.Println("Error: The destination-namespace flag is required")
 		os.Exit(2) // The flag package uses 2 as the exit code when the program is terminated due to a flag parsing error
 	}
+	celOnlyNamespaces := utils.ParseNamespaces(celOnlyNamespace)
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
@@ -126,24 +142,56 @@ func main() {
 		os.Exit(1)
 	}
 
+	legacyMode, err := controller.DetectLegacyMode(mgr.GetRESTMapper(), legacyExceptions)
+	if err != nil {
+		setupLog.Error(err, "unable to detect Kyverno legacy CRDs")
+		os.Exit(1)
+	}
+	setupLog.Info("legacy PolicyExceptions", "mode", legacyMode, "celOnlyNamespaces", celOnlyNamespaces)
+	setupLog.Info("reconciling Giant Swarm PolicyExceptions", "destinationNamespaces", destinationNamespaces)
+	startup := controller.PlanStartup(legacyMode, polmanEnabled, chartOperatorExceptionKinds)
+
+	metrics.Registry.MustRegister(controller.GenerationErrors, &controller.ExceptionCollector{
+		Reader:     mgr.GetClient(),
+		LegacyMode: legacyMode,
+		Log:        ctrl.Log.WithName("metrics"),
+	})
+
+	if startup.DeleteLegacyBypass {
+		directClient, err := client.New(mgr.GetConfig(), client.Options{Scheme: mgr.GetScheme()})
+		if err == nil {
+			err = controller.DeleteLegacyChartOperatorBypass(context.Background(), directClient)
+		}
+		if err != nil {
+			setupLog.Error(err, "unable to delete legacy chart-operator bypass")
+			os.Exit(1)
+		}
+	}
+
 	if err = (&controller.PolicyExceptionReconciler{
-		Client:               mgr.GetClient(),
-		Scheme:               mgr.GetScheme(),
-		DestinationNamespace: destinationNamespace,
-		Background:           backgroundMode,
-		PolicyCache:          policyCache,
-		MaxJitterPercent:     maxJitterPercent,
+		Client:                mgr.GetClient(),
+		Scheme:                mgr.GetScheme(),
+		Log:                   ctrl.Log.WithName("policyexception"),
+		DestinationNamespaces: destinationNamespaces,
+		CELOnlyNamespaces:     celOnlyNamespaces,
+		Background:            backgroundMode,
+		LegacyMode:            legacyMode,
+		MaxJitterPercent:      maxJitterPercent,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "PolicyException")
 		os.Exit(1)
 	}
 
-	if polmanEnabled {
+	if polmanEnabled && !startup.PolicyManifest {
+		setupLog.Info("PolicyManifests enabled but legacy PolicyExceptions are not written; not starting the PolicyManifest controller", "mode", legacyMode)
+	}
+	if startup.PolicyManifest {
 		setupLog.Info("PolicyManifests enabled, setting up PolicyManifest controller")
 		if err = (&controller.PolicyManifestReconciler{
 			Client:               mgr.GetClient(),
 			Scheme:               mgr.GetScheme(),
-			DestinationNamespace: destinationNamespace,
+			Log:                  ctrl.Log.WithName("policymanifest"),
+			DestinationNamespace: destinationNamespaces[0],
 			Background:           backgroundMode,
 			PolicyCache:          policyCache,
 			MaxJitterPercent:     maxJitterPercent,
@@ -153,16 +201,35 @@ func main() {
 		}
 	}
 
-	if err = (&controller.ClusterPolicyReconciler{
-		Client:                      mgr.GetClient(),
-		Scheme:                      mgr.GetScheme(),
-		ExceptionList:               make(map[string]kyvernov1.ClusterPolicy),
-		ChartOperatorExceptionKinds: chartOperatorExceptionKinds,
-		PolicyCache:                 policyCache,
-		MaxJitterPercent:            maxJitterPercent,
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "PolicyException")
-		os.Exit(1)
+	if startup.ClusterPolicy {
+		setupLog.Info("setting up ClusterPolicy controller")
+		if err = (&controller.ClusterPolicyReconciler{
+			Client:                      mgr.GetClient(),
+			Scheme:                      mgr.GetScheme(),
+			Log:                         ctrl.Log.WithName("clusterpolicy"),
+			ChartOperatorExceptionKinds: chartOperatorExceptionKinds,
+			PolicyCache:                 policyCache,
+			MaxJitterPercent:            maxJitterPercent,
+		}).SetupWithManager(mgr); err != nil {
+			setupLog.Error(err, "unable to create controller", "controller", "ClusterPolicy")
+			os.Exit(1)
+		}
+	} else {
+		setupLog.Info("legacy PolicyExceptions not written; not starting the ClusterPolicy controller", "mode", legacyMode)
+	}
+
+	if startup.ChartOperatorBypass {
+		setupLog.Info("setting up ChartOperatorBypass controller")
+		if err = (&controller.ChartOperatorBypassReconciler{
+			Client:    mgr.GetClient(),
+			Kinds:     chartOperatorExceptionKinds,
+			Namespace: controller.ChartOperatorBypassNamespace,
+		}).SetupWithManager(mgr); err != nil {
+			setupLog.Error(err, "unable to create controller", "controller", "ChartOperatorBypass")
+			os.Exit(1)
+		}
+	} else {
+		setupLog.Info("no chart-operator exception kinds configured; not starting the ChartOperatorBypass controller")
 	}
 
 	//+kubebuilder:scaffold:builder
