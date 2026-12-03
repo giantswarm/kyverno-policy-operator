@@ -3,7 +3,7 @@ module github.com/giantswarm/kyverno-policy-operator
 go 1.27.0
 
 require (
-	github.com/giantswarm/policy-api v0.1.22-0.20261202183229-182c20d01ed9
+	github.com/giantswarm/policy-api v0.1.22-0.20261203160026-c9b146993c9c
 	github.com/go-logr/logr v1.4.4
 	github.com/google/cel-go v0.30.0
 	github.com/google/uuid v1.6.0

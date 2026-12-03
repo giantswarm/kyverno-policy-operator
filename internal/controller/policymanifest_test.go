@@ -16,14 +16,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// PolicyManifests ignore nameMatch: an Exact target still matches by prefix and derives kinds.
-func TestPolicyManifestIgnoresNameMatch(t *testing.T) {
+// PolicyManifests ignore match: an Exact target still matches like Workload and derives kinds.
+func TestPolicyManifestIgnoresMatch(t *testing.T) {
 	// arrange
 	s := newScheme(t, policyAPI.AddToScheme, kyvernov1.Install, kyvernov2.Install)
 	polman := &policyAPI.PolicyManifest{
 		ObjectMeta: metav1.ObjectMeta{Name: "restrict"},
 		Spec: policyAPI.PolicyManifestSpec{
-			Exceptions: []policyAPI.Target{{Kind: "Deployment", Namespaces: []string{"x"}, Names: []string{"web"}, NameMatch: policyAPI.NameMatchExact}},
+			Exceptions: []policyAPI.Target{{Kind: "Deployment", Namespaces: []string{"x"}, Names: []string{"web"}, Match: policyAPI.TargetMatchExact}},
 		},
 	}
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(polman).Build()

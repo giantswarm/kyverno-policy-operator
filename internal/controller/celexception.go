@@ -61,7 +61,7 @@ func unsupportedTargetKinds(targets []policyAPI.Target) []string {
 	return kinds
 }
 
-// targetExpression matches a target. With nameMatch Prefix (the default) it matches like the
+// targetExpression matches a target. With match Workload (the default) it matches like the
 // legacy exception: every name is cut to 58 characters and gets a trailing "*" (see formatNames),
 // for the target kind and for the kinds its controller creates (see generateExceptionKinds). With
 // Exact it matches the names as written, where "*" and "?" are wildcards, and only the target
@@ -73,7 +73,7 @@ func targetExpression(target policyAPI.Target) (string, bool) {
 	if kind == "" || subresource != "" {
 		return "", false
 	}
-	exact := target.NameMatch == policyAPI.NameMatchExact
+	exact := target.Match == policyAPI.TargetMatchExact
 	names := target.Names
 	if !exact {
 		names = formatNames(names)
