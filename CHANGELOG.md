@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Replace the deprecated `Result.Requeue` field with `RequeueAfter`. A PolicyManifest whose ClusterPolicy is not cached yet now retries after 10s instead of relying on the deprecated immediate-requeue flag.
 - Fix failing `pre-commit` CI check on `main` by replacing the deprecated Kyverno `AddToScheme` scheme registrations with `Install`, and asserting on `Result.RequeueAfter` instead of the deprecated `Result.Requeue` in controller tests.
+- Bump `github.com/sigstore/cosign/v3` to v3.1.6 for CVE-2026-154345, which fails the nancy scan.
 
 ### Changed
 
