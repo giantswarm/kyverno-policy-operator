@@ -94,7 +94,9 @@ The `policies.kyverno.io/v1` PolicyException turns the targets into one CEL matc
   compared with the Namespace's own name, as Kyverno does: a `Namespace` target with
   `namespaces: [team-a]` matches the Namespace `team-a`. With `Workload`, the Pods derived from such
   a target are matched by their namespace. A wildcard kind such as `*` compares a Namespace by its
-  name and any other object by its namespace.
+  name and any other object by its namespace. The gspolex CRD requires at least one namespace per
+  target, none empty or made only of `*` and `?`, so objects of other cluster-scoped kinds, such as
+  a `ClusterRole`, cannot be exempted.
 - **Kinds** use Kyverno's format. `Deployment` matches the kind in any API group,
   `apps/v1/Deployment` also checks `apiVersion`, `v1/Pod` matches version `v1` in any group, parts
   can be wildcards, `/v1/Pod` means the core group only, and `*` matches any kind. A wildcard group
