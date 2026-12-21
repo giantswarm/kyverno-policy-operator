@@ -1,8 +1,5 @@
-CVE-2026-88031 until=2026-11-27 # go.mongodb.org/mongo-driver@v1.17.9 since=2026-10-28
-CVE-2026-71482 until=2026-11-27 # github.com/containerd/stargz-snapshotter/estargz@v0.18.1 since=2026-10-28
-CVE-2026-107325 until=2026-11-27 # go.mongodb.org/mongo-driver@v1.17.9 since=2026-10-28
-CVE-2026-108859 until=2026-11-27 # github.com/mark3labs/mcp-go@v0.49.0 since=2026-10-28
-CVE-2026-81092 until=2026-11-27 # github.com/mark3labs/mcp-go@v0.49.0 since=2026-10-28
-CVE-2026-122132 until=2026-12-11 # github.com/go-chi/chi/v5@v5.5.0 since=2026-11-11
-CVE-2021-43668 until=2026-12-11 # github.com/syndtr/goleveldb@v1.0.1-0.20220721030215-126854af5e6d since=2026-11-11
-CVE-2026-137570 until=2026-12-15 # github.com/open-policy-agent/opa@v1.17.1 since=2026-12-01
+CVE-2026-124275 until=2027-01-15 # k8s.io/client-go@v0.37.2 since=2026-12-16
+CVE-2026-126533 until=2027-01-15 # k8s.io/client-go@v0.37.2 since=2026-12-16
+CVE-2026-122132 until=2027-01-15 # github.com/go-chi/chi/v5@v5.5.0 since=2026-12-16
+CVE-2021-43668 until=2027-01-15 # github.com/syndtr/goleveldb@v1.0.1-0.20220721030215-126854af5e6d since=2026-12-16
+CVE-2026-137570 until=2027-01-15 # github.com/open-policy-agent/opa@v1.20.2 since=2026-12-21 (opa >=1.21 needs gobwas/glob v1, which kyverno v1.19 cannot build with)
