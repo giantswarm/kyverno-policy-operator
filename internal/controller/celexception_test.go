@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -530,7 +531,7 @@ func TestTargetsMatchConditionsFormat(t *testing.T) {
 			name:    "two pod names",
 			targets: []policyAPI.Target{{Kind: "Pod", Namespaces: []string{"default"}, Names: []string{"app-a", "app-b"}}},
 			want: `object != null && (
-  (` + namespace + ` == "default" && object.kind == "Pod" && (` + name + `.startsWith("app-a") || ` + name + `.startsWith("app-b")))
+  (` + namespace + ` == "default" && object.kind == "Pod" && ["app-a", "app-b"].exists(p, ` + name + `.startsWith(p)))
 )`,
 		},
 	}
@@ -658,6 +659,7 @@ func TestMatchConditionsCompileInKyvernoEnv(t *testing.T) {
 		"any kind":       translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "*", Namespaces: []string{"team-a"}, Names: []string{"x"}}}),
 		"kind formats":   translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "apps/v1/Deployment"}, {Kind: "v1/Pod"}, {Kind: "/v*/Pod"}, {Kind: "*"}, {Kind: "Deploy*"}}),
 		"exact":          translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Pod", Namespaces: []string{"default"}, Names: []string{"a", "b-*", "c?d"}, Match: policyAPI.TargetMatchExact}}),
+		"many patterns":  translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Pod", Names: []string{"a", "b", "c-*", "d-*", "e?f", "g?h"}, Match: policyAPI.TargetMatchExact}}),
 		"escaping":       translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Deployment", Namespaces: []string{`n"s\`}, Names: []string{`a"b\c`, `a"b\?`}}, {Kind: "Pod", Names: []string{`a"b\`}}}),
 		"no targets":     translateTargetsToMatchConditions(nil),
 		"chart-operator": chartOperatorMatchConditions([]string{"Namespace"}),
@@ -668,4 +670,38 @@ func TestMatchConditionsCompileInKyvernoEnv(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Many names share one exists() over a list, so the name is not repeated per pattern. A long list
+// must stay well under CEL's size limit, and match as before.
+func TestManyNamesStayUnderSizeLimit(t *testing.T) {
+	// arrange
+	names := make([]string, 0, 300)
+	for i := range 300 {
+		names = append(names, fmt.Sprintf("app-%03d-*", i))
+	}
+	var targets []policyAPI.Target
+	for _, kind := range []string{"Deployment", "ReplicaSet", "Pod"} {
+		targets = append(targets, policyAPI.Target{Kind: kind, Namespaces: []string{"default"}, Names: names, Match: policyAPI.TargetMatchExact})
+	}
+
+	// act
+	conds := translateTargetsToMatchConditions(targets)
+
+	// assert
+	assert.Less(t, expressionSize(conds), MaxExpressionSize/4)
+	assert.True(t, eval(t, conds, obj("Deployment", "default", "app-150-web", ""), nil))
+	assert.True(t, eval(t, conds, obj("Pod", "default", "", "app-299-web-"), nil))
+	assert.False(t, eval(t, conds, obj("Deployment", "default", "app-300-web", ""), nil))
+	assert.False(t, eval(t, conds, obj("Deployment", "other", "app-150-web", ""), nil))
+}
+
+func TestManyGlobsMatch(t *testing.T) {
+	// arrange
+	conds := translateTargetsToMatchConditions([]policyAPI.Target{{Kind: "Pod", Names: []string{"a?c", "x*z"}, Match: policyAPI.TargetMatchExact}})
+
+	// act and assert
+	assert.True(t, eval(t, conds, obj("Pod", "default", "abc", ""), nil))
+	assert.True(t, eval(t, conds, obj("Pod", "default", "x-z", ""), nil))
+	assert.False(t, eval(t, conds, obj("Pod", "default", "abcd", ""), nil))
 }

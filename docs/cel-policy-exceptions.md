@@ -126,6 +126,15 @@ manager; the operator does not change them.
     or a policy that is not installed yet. It wins over `NotMigrated`.
 
   The message names the policies.
+- Condition `TargetsTranslated`:
+  - `True`, reason `Translated`: the CEL exception holds every target.
+  - `False`, reason `UnsupportedKind`: the CEL exception leaves out the kinds in
+    `unsupportedTargetKinds`.
+  - `False`, reason `ExpressionTooLarge`: the targets make a match condition over CEL's limit of
+    100,000 characters, so the operator writes no CEL exception and deletes the one it wrote
+    before. Kyverno cannot compile such an exception: it stops applying any change to the policy's
+    exceptions, and after a restart it does not load the policy at all. Split the targets over
+    several gspolexes. It wins over `UnsupportedKind`.
 
 The status is written after the exceptions. If the write fails, the exceptions stay in place and
 the operator retries. With an older CRD that has no status subresource, the operator only logs it.
@@ -191,7 +200,7 @@ The operator exposes Prometheus metrics on the metrics endpoint (scraped by
   no status subresource.
 - `kyverno_policy_operator_generation_errors_total{api,reason}`: errors writing or deleting generated
   PolicyExceptions (`reason`: `lookup_failed`, `apply_failed`, `delete_failed`, and for `cel` only,
-  `name_taken`).
+  `name_taken` and `expression_too_large`).
 
 The gauges report `0` for the sources `gspolex` and `chart-operator` when they found none; other
 sources, such as exceptions written by older operator versions, only appear while they have

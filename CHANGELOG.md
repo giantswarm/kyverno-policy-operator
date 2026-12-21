@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Log the ClusterPolicy, PolicyException and PolicyManifest controllers' messages, which were dropped.
 - Legacy exceptions for a `group/version/Kind` Deployment or CronJob target now also cover its ReplicaSets or Jobs, as plain `Kind` targets do.
 - An empty target name no longer crashes the operator. Empty names are skipped, and a target with only empty names exempts nothing.
+- Never write a CEL PolicyException whose match condition is over CEL's 100,000-character limit. Kyverno cannot compile it, then ignores every later change to that policy's exceptions and, after a restart, does not load the policy at all. The gspolex reports `TargetsTranslated=False` with reason `ExpressionTooLarge`.
+- Write many target names as one `exists()` over a list, so long name lists stay far below that limit.
+- Chart: set `automountServiceAccountToken: false` on the ServiceAccounts and mount the token on the pods instead, so upgrades pass the `restrict-sa-automount-sa-token` policy.
 
 ### Changed
 

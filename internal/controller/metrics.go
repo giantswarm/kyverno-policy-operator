@@ -35,8 +35,10 @@ func init() {
 			GenerationErrors.WithLabelValues(api, reason)
 		}
 	}
-	// Only CEL exceptions refuse to change an object KPO did not create.
+	// Only CEL exceptions refuse to change an object KPO did not create, or a match condition over
+	// CEL's size limit.
 	GenerationErrors.WithLabelValues(APICEL, "name_taken")
+	GenerationErrors.WithLabelValues(APICEL, "expression_too_large")
 }
 
 // zeroCounts returns a count of 0 for every source.

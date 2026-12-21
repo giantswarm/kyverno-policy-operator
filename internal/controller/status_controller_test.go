@@ -1,6 +1,8 @@
 package controller_test
 
 import (
+	"fmt"
+
 	policyAPI "github.com/giantswarm/policy-api/api/v1alpha1"
 	policiesv1 "github.com/kyverno/api/api/policies.kyverno.io/v1"
 	kyvernov1 "github.com/kyverno/kyverno/api/kyverno/v1"
@@ -9,6 +11,7 @@ import (
 	. "github.com/onsi/gomega"
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -177,6 +180,34 @@ var _ = Describe("gspolex status", func() {
 		Expect(k8sClient.Update(ctx, gspolex)).To(Succeed())
 		reconcile()
 		Expect(live().Status.UnsupportedTargetKinds).To(BeEmpty())
+	})
+
+	It("writes no CEL exception whose match condition is over the size limit, and removes the old one", func() {
+		translated := func() *metav1.Condition {
+			return meta.FindStatusCondition(live().Status.Conditions, policyAPI.PolicyExceptionTargetsTranslated)
+		}
+		reconcile()
+		Expect(k8sClient.Get(ctx, key, &policiesv1.PolicyException{})).To(Succeed())
+		Expect(translated().Reason).To(Equal(policyAPI.ReasonTranslated))
+
+		gspolex = live()
+		names := make([]string, 0, 2000)
+		for i := range 2000 {
+			names = append(names, fmt.Sprintf("a-workload-name-prefix-long-enough-to-matter-%04d-*", i))
+		}
+		gspolex.Spec.Targets = []policyAPI.Target{{Kind: "Pod", Namespaces: []string{"default"}, Names: names, Match: policyAPI.TargetMatchExact}}
+		Expect(k8sClient.Update(ctx, gspolex)).To(Succeed())
+		reconcile()
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, key, &policiesv1.PolicyException{}))).To(BeTrue())
+		Expect(translated().Status).To(Equal(metav1.ConditionFalse))
+		Expect(translated().Reason).To(Equal(controller.ReasonExpressionTooLarge))
+
+		gspolex = live()
+		gspolex.Spec.Targets = []policyAPI.Target{{Kind: "Pod", Namespaces: []string{"default"}, Names: []string{"app"}}}
+		Expect(k8sClient.Update(ctx, gspolex)).To(Succeed())
+		reconcile()
+		Expect(k8sClient.Get(ctx, key, &policiesv1.PolicyException{})).To(Succeed())
+		Expect(translated().Reason).To(Equal(policyAPI.ReasonTranslated))
 	})
 
 	It("does not write when nothing changed", func() {

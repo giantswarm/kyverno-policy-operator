@@ -13,8 +13,9 @@ import (
 
 // reconcileCEL keeps the policies.kyverno.io PolicyException for a gspolex. Every policy name is
 // referenced, whether or not a CEL policy of that name exists yet. It returns the policy names that
-// match no CEL policy.
-func (r *PolicyExceptionReconciler) reconcileCEL(ctx context.Context, gspolex *policyAPI.PolicyException, namespace string) ([]string, error) {
+// match no CEL policy, and the size of the match condition when it is over MaxExpressionSize: then
+// no exception is written, and one written before is deleted, because Kyverno cannot compile it.
+func (r *PolicyExceptionReconciler) reconcileCEL(ctx context.Context, gspolex *policyAPI.PolicyException, namespace string) ([]string, int, error) {
 	logger := log.FromContext(ctx).WithValues("gspolex", client.ObjectKeyFromObject(gspolex))
 
 	var refs []policiesv1.PolicyRef
@@ -24,7 +25,7 @@ func (r *PolicyExceptionReconciler) reconcileCEL(ctx context.Context, gspolex *p
 		if err != nil {
 			logger.Error(err, "failed to resolve policy refs", "policy", name)
 			GenerationErrors.WithLabelValues(APICEL, "lookup_failed").Inc()
-			return nil, err
+			return nil, 0, err
 		}
 		if !resolved {
 			unresolved = append(unresolved, name)
@@ -44,9 +45,19 @@ func (r *PolicyExceptionReconciler) reconcileCEL(ctx context.Context, gspolex *p
 		// policyRefs is required; a gspolex without policies exempts nothing.
 		if err := deleteManaged(ctx, r.Client, &celException); err != nil {
 			GenerationErrors.WithLabelValues(APICEL, "delete_failed").Inc()
-			return nil, err
+			return nil, 0, err
 		}
-		return unresolved, nil
+		return unresolved, 0, nil
+	}
+	conditions := translateTargetsToMatchConditions(targets)
+	if size := expressionSize(conditions); size > MaxExpressionSize {
+		logger.Error(nil, "CEL PolicyException not written: its match condition is over the CEL size limit", "size", size, "limit", MaxExpressionSize)
+		GenerationErrors.WithLabelValues(APICEL, "expression_too_large").Inc()
+		if err := deleteManaged(ctx, r.Client, &celException); err != nil {
+			GenerationErrors.WithLabelValues(APICEL, "delete_failed").Inc()
+			return nil, 0, err
+		}
+		return unresolved, size, nil
 	}
 	op, err := controllerutil.CreateOrUpdate(ctx, r.Client, &celException, func() error {
 		if err := checkManaged(&celException); err != nil {
@@ -57,18 +68,18 @@ func (r *PolicyExceptionReconciler) reconcileCEL(ctx context.Context, gspolex *p
 			return err
 		}
 		celException.Spec.PolicyRefs = refs
-		celException.Spec.MatchConditions = translateTargetsToMatchConditions(targets)
+		celException.Spec.MatchConditions = conditions
 		return nil
 	})
 	if err != nil {
 		logger.Error(err, "failed to reconcile CEL PolicyException")
 		GenerationErrors.WithLabelValues(APICEL, applyFailedReason(err)).Inc()
-		return nil, err
+		return nil, 0, err
 	}
 	if op != controllerutil.OperationResultNone {
 		logger.Info("CEL PolicyException reconciled", "operation", op)
 	} else {
 		logger.V(1).Info("CEL PolicyException unchanged")
 	}
-	return unresolved, nil
+	return unresolved, 0, nil
 }

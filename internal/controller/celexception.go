@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	policyAPI "github.com/giantswarm/policy-api/api/v1alpha1"
 	kubeutils "github.com/kyverno/kyverno/pkg/utils/kube"
@@ -17,6 +18,20 @@ const (
 	ChartOperatorMatchConditionName = "chart-operator-sa"
 	ChartOperatorUsername           = "system:serviceaccount:giantswarm:chart-operator"
 )
+
+// MaxExpressionSize is CEL's limit on the code points in one expression. Kyverno cannot compile a
+// policy with an exception over the limit: it keeps the policy as it was and ignores every later
+// change to its exceptions, and after a restart it does not load the policy at all.
+const MaxExpressionSize = 100_000
+
+// expressionSize returns the code points of the longest match condition.
+func expressionSize(conditions []admissionregistrationv1.MatchCondition) int {
+	size := 0
+	for _, c := range conditions {
+		size = max(size, utf8.RuneCountInString(c.Expression))
+	}
+	return size
+}
 
 // objectName falls back to generateName for objects that the API server names after admission,
 // such as Pods created by a ReplicaSet.
@@ -143,25 +158,45 @@ func anyPattern(value string, patterns []string) string {
 	if len(patterns) == 0 {
 		return ""
 	}
-	var exact, parts []string
+	var exact, prefixes, regexes []string
 	for _, pattern := range patterns {
 		prefix, trailingStar := strings.CutSuffix(pattern, "*")
 		switch {
 		case !strings.ContainsAny(pattern, "*?"):
 			exact = append(exact, pattern)
 		case trailingStar && !strings.ContainsAny(prefix, "*?"):
-			parts = append(parts, fmt.Sprintf("%s.startsWith(%s)", value, strconv.Quote(prefix)))
+			prefixes = append(prefixes, prefix)
 		default:
-			parts = append(parts, fmt.Sprintf("%s.matches(%s)", value, strconv.Quote(globToRegex(pattern))))
+			regexes = append(regexes, globToRegex(pattern))
 		}
 	}
+	var parts []string
 	if len(exact) > 0 {
-		parts = append([]string{oneOf(value, exact)}, parts...)
+		parts = append(parts, oneOf(value, exact))
+	}
+	for _, call := range []string{anyCall(value, "startsWith", prefixes), anyCall(value, "matches", regexes)} {
+		if call != "" {
+			parts = append(parts, call)
+		}
 	}
 	if len(parts) == 1 {
 		return parts[0]
 	}
 	return "(" + strings.Join(parts, " || ") + ")"
+}
+
+// anyCall is true when value.fn(arg) is true for any of the arguments, or "" when there are none.
+// More than one argument becomes a single exists() over a list, so value, which may be the long
+// objectName, is written once and not once per argument.
+func anyCall(value, fn string, args []string) string {
+	switch len(args) {
+	case 0:
+		return ""
+	case 1:
+		return fmt.Sprintf("%s.%s(%s)", value, fn, strconv.Quote(args[0]))
+	default:
+		return fmt.Sprintf("[%s].exists(p, %s.%s(p))", quoteAll(args), value, fn)
+	}
 }
 
 // oneOf is true when value equals one of the given values.

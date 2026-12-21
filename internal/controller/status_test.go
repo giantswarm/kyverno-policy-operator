@@ -52,6 +52,32 @@ func TestPoliciesResolvedCondition(t *testing.T) {
 	}
 }
 
+func TestTargetsTranslatedCondition(t *testing.T) {
+	tests := []struct {
+		name        string
+		unsupported []string
+		tooLarge    int
+		status      metav1.ConditionStatus
+		reason      string
+	}{
+		{"translated", nil, 0, metav1.ConditionTrue, policyAPI.ReasonTranslated},
+		{"unsupported kind", []string{"Pod/exec"}, 0, metav1.ConditionFalse, policyAPI.ReasonUnsupportedKind},
+		{"too large wins", []string{"Pod/exec"}, MaxExpressionSize + 1, metav1.ConditionFalse, ReasonExpressionTooLarge},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// act
+			got := targetsTranslatedCondition(tt.unsupported, tt.tooLarge, 3)
+
+			// assert
+			assert.Equal(t, policyAPI.PolicyExceptionTargetsTranslated, got.Type)
+			assert.Equal(t, tt.status, got.Status)
+			assert.Equal(t, tt.reason, got.Reason)
+			assert.Equal(t, int64(3), got.ObservedGeneration)
+		})
+	}
+}
+
 // failStatusApply makes every status apply fail with err.
 func failStatusApply(err error) interceptor.Funcs {
 	return interceptor.Funcs{SubResourceApply: func(ctx context.Context, c client.Client, subResourceName string, obj runtime.ApplyConfiguration, opts ...client.SubResourceApplyOption) error {

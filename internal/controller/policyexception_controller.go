@@ -101,7 +101,7 @@ func (r *PolicyExceptionReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	}
 
 	// Run both paths even if one fails: the legacy exception is what protects clusters today.
-	unresolved, celErr := r.reconcileCEL(ctx, &gsPolicyException, namespace)
+	unresolved, tooLarge, celErr := r.reconcileCEL(ctx, &gsPolicyException, namespace)
 	if celErr != nil {
 		logger.Error(celErr, "CEL reconciliation failed")
 	}
@@ -112,7 +112,7 @@ func (r *PolicyExceptionReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	// The status comes last, so a failed status write never holds up an exception.
 	var statusErr error
 	if celErr == nil {
-		statusErr = r.writeStatus(ctx, &gsPolicyException, unresolved)
+		statusErr = r.writeStatus(ctx, &gsPolicyException, unresolved, tooLarge)
 	}
 	if celErr != nil || legacyErr != nil || statusErr != nil {
 		return ctrl.Result{}, errors.Join(celErr, legacyErr, statusErr)
