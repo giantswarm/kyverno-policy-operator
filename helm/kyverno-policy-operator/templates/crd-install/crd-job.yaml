@@ -20,6 +20,7 @@ spec:
         {{- include "labels.selector" . | nindent 8 }}
     spec:
       serviceAccountName: {{ include "kyverno-policy-operator.crdInstall" . }}
+      automountServiceAccountToken: true
       securityContext:
         seccompProfile:
           type: RuntimeDefault
