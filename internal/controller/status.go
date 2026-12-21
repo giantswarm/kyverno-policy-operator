@@ -20,15 +20,17 @@ import (
 )
 
 // StatusFieldManager is the server-side apply field manager KPO writes the gspolex status with.
-// It owns observedGeneration, unresolvedPolicies and the PoliciesResolved condition; other
+// It owns observedGeneration, unresolvedPolicies, unsupportedTargetKinds and the PoliciesResolved
+// condition; other
 // writers own the rest, such as the Migrated condition.
 const StatusFieldManager = "kyverno-policy-operator-status"
 
 // policiesStatus is the part of the gspolex status KPO writes.
 type policiesStatus struct {
-	ObservedGeneration int64              `json:"observedGeneration"`
-	UnresolvedPolicies []string           `json:"unresolvedPolicies,omitempty"`
-	Conditions         []metav1.Condition `json:"conditions"`
+	ObservedGeneration     int64              `json:"observedGeneration"`
+	UnresolvedPolicies     []string           `json:"unresolvedPolicies,omitempty"`
+	UnsupportedTargetKinds []string           `json:"unsupportedTargetKinds,omitempty"`
+	Conditions             []metav1.Condition `json:"conditions"`
 }
 
 // policiesResolvedCondition reports the listed policies that match no CEL policy. PolicyNotFound,
@@ -61,7 +63,8 @@ func policiesResolvedCondition(notFound, notMigrated []string, generation int64)
 	return condition
 }
 
-// writeStatus writes observedGeneration, unresolvedPolicies and the PoliciesResolved condition of
+// writeStatus writes observedGeneration, unresolvedPolicies, unsupportedTargetKinds and the
+// PoliciesResolved condition of
 // a gspolex with server-side apply, leaving the status fields of other field managers alone.
 // unresolved are the listed policies that match no CEL policy. Nothing is written when the status
 // is already up to date. A missing status subresource, as with an older CRD, is only logged: the
@@ -83,12 +86,14 @@ func (r *PolicyExceptionReconciler) writeStatus(ctx context.Context, gspolex *po
 		}
 	}
 
+	unsupported := unsupportedTargetKinds(gspolex.Spec.Targets)
 	condition := policiesResolvedCondition(notFound, notMigrated, gspolex.Generation)
 	live := meta.FindStatusCondition(gspolex.Status.Conditions, condition.Type)
 	if live != nil && live.Status == condition.Status && live.Reason == condition.Reason &&
 		live.Message == condition.Message && live.ObservedGeneration == condition.ObservedGeneration &&
 		gspolex.Status.ObservedGeneration == gspolex.Generation &&
-		slices.Equal(gspolex.Status.UnresolvedPolicies, unresolved) {
+		slices.Equal(gspolex.Status.UnresolvedPolicies, unresolved) &&
+		slices.Equal(gspolex.Status.UnsupportedTargetKinds, unsupported) {
 		logger.V(1).Info("status unchanged")
 		return nil
 	}
@@ -98,9 +103,10 @@ func (r *PolicyExceptionReconciler) writeStatus(ctx context.Context, gspolex *po
 	}
 
 	status, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&policiesStatus{
-		ObservedGeneration: gspolex.Generation,
-		UnresolvedPolicies: unresolved,
-		Conditions:         []metav1.Condition{condition},
+		ObservedGeneration:     gspolex.Generation,
+		UnresolvedPolicies:     unresolved,
+		UnsupportedTargetKinds: unsupported,
+		Conditions:             []metav1.Condition{condition},
 	})
 	if err != nil {
 		return err
@@ -113,7 +119,7 @@ func (r *PolicyExceptionReconciler) writeStatus(ctx context.Context, gspolex *po
 	err = r.Status().Apply(ctx, client.ApplyConfigurationFromUnstructured(u), client.FieldOwner(StatusFieldManager), client.ForceOwnership)
 	switch {
 	case err == nil:
-		logger.Info("status updated", "reason", condition.Reason, "unresolvedPolicies", unresolved)
+		logger.Info("status updated", "reason", condition.Reason, "unresolvedPolicies", unresolved, "unsupportedTargetKinds", unsupported)
 		return nil
 	case apierrors.IsNotFound(err):
 		logger.Info("status not written: the gspolex is gone or its CRD has no status subresource", "error", err.Error())

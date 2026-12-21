@@ -383,9 +383,9 @@ func TestLossyTranslations(t *testing.T) {
 	}
 }
 
-// A group/version/kind Deployment target derives ReplicaSets in the CEL exception, but not in the
-// legacy one, whose derived kinds are looked up by the whole "apps/v1/Deployment" string.
-func TestGroupVersionKindTargetDerivesReplicaSetsOnlyInCEL(t *testing.T) {
+// A group/version/kind Deployment target derives ReplicaSets in both exceptions: the legacy one
+// keeps the target kind as written and adds the derived kinds as plain kinds.
+func TestGroupVersionKindTargetDerivesReplicaSets(t *testing.T) {
 	// arrange
 	targets := []policyAPI.Target{{Kind: "apps/v1/Deployment", Names: []string{"web"}}}
 	replicaSet := withAPIVersion(obj("ReplicaSet", "x", "web-5d4f8", ""), "apps/v1")
@@ -396,7 +396,22 @@ func TestGroupVersionKindTargetDerivesReplicaSetsOnlyInCEL(t *testing.T) {
 
 	// assert
 	assert.True(t, cel, "the CEL exception does not cover the Deployment's ReplicaSets")
-	assert.Equal(t, []string{"apps/v1/Deployment", "Pod"}, legacy.Kinds)
+	assert.Equal(t, []string{"apps/v1/Deployment", "ReplicaSet", "Pod"}, legacy.Kinds)
+}
+
+func TestGenerateExceptionKinds(t *testing.T) {
+	tests := map[string][]string{
+		"Deployment":         {"Deployment", "ReplicaSet", "Pod"},
+		"apps/v1/Deployment": {"apps/v1/Deployment", "ReplicaSet", "Pod"},
+		"batch/v1/CronJob":   {"batch/v1/CronJob", "Job", "Pod"},
+		"StatefulSet":        {"StatefulSet", "Pod"},
+		"Pod":                {"Pod"},
+		"v1/Pod":             {"v1/Pod", "Pod"},
+		"Pod/exec":           {"Pod/exec", "Pod"},
+	}
+	for kind, want := range tests {
+		assert.Equal(t, want, generateExceptionKinds(kind), kind)
+	}
 }
 
 func TestUnsupportedTargetKinds(t *testing.T) {

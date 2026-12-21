@@ -27,6 +27,7 @@ import (
 
 	kyvernov1 "github.com/kyverno/kyverno/api/kyverno/v1"
 	kyvernov2 "github.com/kyverno/kyverno/api/kyverno/v2"
+	kubeutils "github.com/kyverno/kyverno/pkg/utils/kube"
 
 	"github.com/go-logr/logr"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -120,11 +121,15 @@ func (r *PolicyExceptionReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	return utils.JitterRequeue(DefaultRequeueDuration, r.MaxJitterPercent, r.Log), nil
 }
 
-// generateKinds creates the subresources necessary for top level controllers like Deployment or StatefulSet
+// generateExceptionKinds returns the target kind and the kinds its controller creates: ReplicaSets
+// for a Deployment, Jobs for a CronJob, and Pods for anything but a Pod. The kind may use Kyverno's
+// "version/Kind" or "group/version/Kind" format; it is kept as written, and the derived kinds are
+// plain kinds. Any kind other than exactly "Pod", such as "Pod/exec", adds Pods, as before.
 func generateExceptionKinds(resourceKind string) []string {
 	exceptionKinds := []string{resourceKind}
+	_, _, kind, _ := kubeutils.ParseKindSelector(resourceKind)
 
-	switch resourceKind {
+	switch kind {
 	case KindDeployment:
 		exceptionKinds = append(exceptionKinds, KindReplicaSet)
 	case KindCronJob:

@@ -165,6 +165,20 @@ var _ = Describe("gspolex status", func() {
 		Expect(resolved().Reason).To(Equal(policyAPI.ReasonResolved))
 	})
 
+	It("lists the target kinds the CEL exception leaves out, and clears them once fixed", func() {
+		gspolex = live()
+		gspolex.Spec.Targets = append(gspolex.Spec.Targets, policyAPI.Target{Kind: "Pod/exec", Namespaces: []string{"default"}, Names: []string{"app"}})
+		Expect(k8sClient.Update(ctx, gspolex)).To(Succeed())
+		reconcile()
+		Expect(live().Status.UnsupportedTargetKinds).To(Equal([]string{"Pod/exec"}))
+
+		gspolex = live()
+		gspolex.Spec.Targets = gspolex.Spec.Targets[:1]
+		Expect(k8sClient.Update(ctx, gspolex)).To(Succeed())
+		reconcile()
+		Expect(live().Status.UnsupportedTargetKinds).To(BeEmpty())
+	})
+
 	It("does not write when nothing changed", func() {
 		reconcile()
 		before := live()

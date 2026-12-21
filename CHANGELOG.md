@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep every matching ClusterPolicy's entry in the legacy chart-operator bypass. Policies used to overwrite each other's entries.
 - Rebuild the legacy chart-operator bypass from all ClusterPolicies on every reconcile, so it is complete after a restart, drops deleted or no longer matching policies, and is deleted when none match.
 - Log the ClusterPolicy, PolicyException and PolicyManifest controllers' messages, which were dropped.
+- Legacy exceptions for a `group/version/Kind` Deployment or CronJob target now also cover its ReplicaSets or Jobs, as plain `Kind` targets do.
 - An empty target name no longer crashes the operator. Empty names are skipped, and a target with only empty names exempts nothing.
 
 ### Changed
@@ -34,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `targets[].match`: `Workload` (default) keeps `name*` matching and the derived ReplicaSets, Jobs and Pods; `Exact` matches names as written, only for the target kind.
   - `--destination-namespace` takes a comma-separated list; exceptions are written next to each gspolex.
   - `--cel-only-namespaces` (Helm `policyOperator.celOnlyNamespaces`): gspolexes there get only the `policies.kyverno.io` PolicyException.
-  - The gspolex status reports `unresolvedPolicies` and a `PoliciesResolved` condition (`Resolved`, `NotMigrated`, `PolicyNotFound`).
+  - The gspolex status reports `unresolvedPolicies`, `unsupportedTargetKinds` and a `PoliciesResolved` condition (`Resolved`, `NotMigrated`, `PolicyNotFound`).
   - Adds migration metrics and a `monitoring.podMonitor`. CEL match conditions need Kubernetes 1.28 or newer.
 
 ## [0.2.3] - 2026-07-30

@@ -210,6 +210,54 @@ var _ = Describe("Converting GSPolicyException to Kyverno Policy Exception", fun
 		})
 	})
 
+	Context("When a legacy exception from release 0.2.3 exists", func() {
+		// 0.2.3 labelled its legacy exceptions with managed-by and policy.giantswarm.io/policy only.
+		createOldException := func() {
+			GinkgoHelper()
+			old := kyvernov2.PolicyException{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      req.Name,
+					Namespace: req.Namespace,
+					Labels:    map[string]string{controller.ManagedBy: controller.ComponentName, controller.GSPolicy: ""},
+				},
+				Spec: kyvernov2.PolicyExceptionSpec{
+					Exceptions: []kyvernov2.Exception{{PolicyName: kyvernoClusterPolicy.Name, RuleNames: []string{"rule"}}},
+				},
+			}
+			Expect(k8sClient.Create(ctx, &old)).To(Succeed())
+		}
+
+		It("adopts it and adds the source label", func() {
+			createOldException()
+			_, err := r.Reconcile(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+
+			var got kyvernov2.PolicyException
+			Expect(k8sClient.Get(ctx, req.NamespacedName, &got)).To(Succeed())
+			Expect(got.Labels).To(HaveKeyWithValue(controller.LabelSource, controller.SourceGSPolex))
+		})
+
+		It("deletes it when the namespace is CEL-only", func() {
+			createOldException()
+			r.CELOnlyNamespaces = []string{req.Namespace}
+			_, err := r.Reconcile(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+
+			err = k8sClient.Get(ctx, req.NamespacedName, &kyvernov2.PolicyException{})
+			Expect(apierrors.IsNotFound(err)).To(BeTrue())
+		})
+
+		It("deletes it when legacy exceptions are switched off", func() {
+			createOldException()
+			r.LegacyMode = controller.LegacyCleanup
+			_, err := r.Reconcile(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+
+			err = k8sClient.Get(ctx, req.NamespacedName, &kyvernov2.PolicyException{})
+			Expect(apierrors.IsNotFound(err)).To(BeTrue())
+		})
+	})
+
 	Context("When the policy is not a ClusterPolicy", func() {
 		It("does not write a legacy exception and does not block", func() {
 			Expect(k8sClient.Delete(ctx, &kyvernoClusterPolicy)).Should(Succeed())

@@ -21,6 +21,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
@@ -118,6 +119,11 @@ func main() {
 	celOnlyNamespaces := utils.ParseNamespaces(celOnlyNamespace)
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+	for _, ns := range celOnlyNamespaces {
+		if !slices.Contains(destinationNamespaces, ns) {
+			setupLog.Info("cel-only namespace is not a destination namespace, so it has no effect", "namespace", ns)
+		}
+	}
 
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme:                 scheme,

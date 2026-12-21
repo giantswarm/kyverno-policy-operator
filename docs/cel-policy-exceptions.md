@@ -23,7 +23,7 @@ Both are written next to the gspolex, in its namespace.
 - **`--cel-only-namespaces`** (Helm `policyOperator.celOnlyNamespaces`, a list) gives the gspolexes
   in those namespaces only the `policies.kyverno.io/v1` PolicyException. A `kyverno.io/v2` one
   generated for them before is deleted. Status is written as usual. A namespace must also be in
-  `--destination-namespace` to be reconciled at all.
+  `--destination-namespace` to be reconciled at all; the operator logs one that is not at startup.
 - **`--legacy-exceptions=false`** does the same for every namespace, and also deletes the legacy
   chart-operator bypass (see [`--legacy-exceptions`](#--legacy-exceptions)).
 
@@ -37,6 +37,9 @@ policyOperator:
   celOnlyNamespaces:
     - policy-exceptions-migrated
 ```
+
+kyverno-app's `restrict-polex-namespaces` policy denies PolicyExceptions outside its allowed
+namespaces, so add the bridge namespace there too (kyverno-app `policyExceptions.allowedPolexNamespaces`).
 
 When a ClusterPolicy is deleted, for example while it is being replaced, the `kyverno.io/v2`
 PolicyException keeps its entry for that policy, with the rules it had, until the ClusterPolicy is
@@ -114,6 +117,7 @@ manager; the operator does not change them.
 
 - `observedGeneration`: the `metadata.generation` the status was written for.
 - `unresolvedPolicies`: the listed policies that match no CEL policy.
+- `unsupportedTargetKinds`: the target kinds the CEL exception leaves out, such as `Pod/exec`.
 - Condition `PoliciesResolved`:
   - `True`, reason `Resolved`: every listed policy matches a CEL policy.
   - `False`, reason `NotMigrated`: a listed policy matches only a legacy ClusterPolicy. The legacy
@@ -146,8 +150,8 @@ error and counts it as `reason="name_taken"` instead.
 A separate `policies.kyverno.io/v1` PolicyException, `chart-operator-generated-sa-bypass` in the
 `giantswarm` namespace, exempts chart-operator's CREATE and UPDATE of the configured
 `policyOperator.chartOperatorExceptionKinds` from every `ValidatingPolicy` in the cluster, mirroring
-the legacy ClusterPolicy bypass. The kinds may use Kyverno's `group/version/Kind` format; only the
-kind is compared. The operator watches the bypass, so a deleted or changed bypass is rebuilt right
+the legacy ClusterPolicy bypass. The kinds may use Kyverno's `group/version/Kind` format; the group
+and version are compared too. The operator watches the bypass, so a deleted or changed bypass is rebuilt right
 away.
 
 ## `--legacy-exceptions`
@@ -166,6 +170,9 @@ modes:
   those by hand.
 - `absent`: either legacy CRD is missing. The operator does not touch `kyverno.io/v2` at all and
   starts normally without them.
+
+The mode is chosen at startup. If the legacy CRDs are removed while the operator runs, reconciles
+fail until it restarts, so roll the operator out together with Kyverno.
 
 ## Metrics
 
