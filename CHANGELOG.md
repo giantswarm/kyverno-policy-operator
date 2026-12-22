@@ -21,10 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Never write a CEL PolicyException whose match condition is over CEL's 100,000-character limit. Kyverno cannot compile it, then ignores every later change to that policy's exceptions and, after a restart, does not load the policy at all. The gspolex reports `TargetsTranslated=False` with reason `ExpressionTooLarge`.
 - Write many target names as one `exists()` over a list, so long name lists stay far below that limit.
 - Chart: set `automountServiceAccountToken: false` on the ServiceAccounts and mount the token on the pods instead, so upgrades pass the `restrict-sa-automount-sa-token` policy.
+- Bump `github.com/sigstore/cosign/v3` to v3.1.6 for CVE-2026-154345, which fails the nancy scan.
 
 ### Changed
 
-- Require policy-api with the gspolex namespace rule: every target needs a namespace that is not empty or made only of `*` and `?`, so a gspolex can no longer exempt a kind in every namespace or a cluster-scoped kind other than `Namespace`.
+- Require policy-api v1.0.0-rc.1, which adds the gspolex namespace rule: every target needs a namespace that is not empty or made only of `*` and `?`, so a gspolex can no longer exempt a kind in every namespace or a cluster-scoped kind other than `Namespace`.
 - Bump `github.com/sigstore/cosign/v3` to v3.1.7 for CVE-2026-154345.
 - Raise the `golangci-lint` pre-commit hook timeout from 300s to 600s. This repo's lint run costs ~320s on GitHub-hosted runners, so the hook exited 4 with `Timeout exceeded` while reporting 0 issues.
 - Regenerate values.schema.json for the strict schema configuration.
