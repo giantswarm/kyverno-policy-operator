@@ -1,9 +1,9 @@
 apiVersion: v2
-appVersion: 0.2.3
+appVersion: 1.0.0
 name: kyverno-policy-operator
 description: A Helm chart for kyverno-policy-operator, which creates PolicyExceptions based on PolicyExceptionsDraft resources.
 home: https://github.com/giantswarm/kyverno-policy-operator
-version: 0.2.3
+version: 1.0.0
 icon: https://s.giantswarm.io/app-icons/giantswarm/1/light.svg
 annotations:
   io.giantswarm.application.audience: all
