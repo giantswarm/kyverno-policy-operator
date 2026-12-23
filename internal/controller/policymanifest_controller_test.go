@@ -42,13 +42,13 @@ var _ = Describe("PolicyManifest Controller", func() {
 		kyvernoClusterPolicy   kyvernov1.ClusterPolicy
 		gsPolicyManifest       policyAPI.PolicyManifest
 		r                      *controller.PolicyManifestReconciler
-		policyCache            map[string]kyvernov1.ClusterPolicy
+		policyCache            *controller.PolicyCache
 		kyvernoPolicyException kyvernov2.PolicyException
 	)
 
 	BeforeEach(func() {
 		// initialize the shared PolicyCache
-		policyCache = make(map[string]kyvernov1.ClusterPolicy)
+		policyCache = controller.NewPolicyCache()
 
 		// Initialize the Policy Manifest Reconciler
 		r = &controller.PolicyManifestReconciler{
@@ -182,7 +182,8 @@ var _ = Describe("PolicyManifest Controller", func() {
 				},
 			}
 
-			Expect(policyCache).NotTo(BeEmpty())
+			_, cached := policyCache.Get(kyvernoClusterPolicy.Name)
+			Expect(cached).To(BeTrue())
 
 			// Test for a successful reconciliation
 			result, err := r.Reconcile(ctx, req)

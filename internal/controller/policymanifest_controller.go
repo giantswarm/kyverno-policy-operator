@@ -41,7 +41,7 @@ type PolicyManifestReconciler struct {
 	Log                  logr.Logger
 	DestinationNamespace string
 	Background           bool
-	PolicyCache          map[string]kyvernov1.ClusterPolicy
+	PolicyCache          *PolicyCache
 	MaxJitterPercent     int
 }
 
@@ -66,8 +66,17 @@ func (r *PolicyManifestReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		}
 	}
 
+	allTargets := make([]policyAPI.Target, len(polman.Spec.Exceptions)+len(polman.Spec.AutomatedExceptions))
+	copy(allTargets, polman.Spec.Exceptions)
+	copy(allTargets[len(polman.Spec.Exceptions):], polman.Spec.AutomatedExceptions)
+	allTargets = dropEmptyNames(log.FromContext(ctx).WithValues("policymanifest", polman.Name), allTargets)
+	// PolicyManifests ignore match and always use Workload.
+	for i := range allTargets {
+		allTargets[i].Match = ""
+	}
+
 	// Check if the PolicyManifest has any exceptions defined before creation
-	if len(polman.Spec.Exceptions) == 0 && len(polman.Spec.AutomatedExceptions) == 0 {
+	if len(allTargets) == 0 {
 		// Create label selector
 		labelSelector := client.MatchingLabels{
 			GSPolicy:  polman.Labels[GSPolicy],
@@ -100,14 +109,10 @@ func (r *PolicyManifestReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 
 	kyvernoPolicyException.Spec.Background = &r.Background
 
-	allTargets := make([]policyAPI.Target, len(polman.Spec.Exceptions)+len(polman.Spec.AutomatedExceptions))
-	copy(allTargets, polman.Spec.Exceptions)
-	copy(allTargets[len(polman.Spec.Exceptions):], polman.Spec.AutomatedExceptions)
-
 	var kyvernoPolicy kyvernov1.ClusterPolicy
 	var ok bool
 
-	if kyvernoPolicy, ok = r.PolicyCache[polman.Name]; !ok {
+	if kyvernoPolicy, ok = r.PolicyCache.Get(polman.Name); !ok {
 		log.Log.Error(fmt.Errorf("policy %s not found in cache", polman.Name), "unable to fetch Kyverno Policy from cache")
 		return ctrl.Result{RequeueAfter: PolicyCacheMissRequeueDuration}, nil
 	}

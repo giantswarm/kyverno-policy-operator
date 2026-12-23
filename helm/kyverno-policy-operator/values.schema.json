@@ -205,6 +205,15 @@
                             "type": "string"
                         }
                     }
+                },
+                "podMonitor": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean"
+                        }
+                    }
                 }
             }
         },
@@ -250,6 +259,9 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "celOnlyNamespaces": {
+                    "type": "array"
+                },
                 "chartOperatorExceptionKinds": {
                     "type": "array",
                     "items": {
@@ -259,7 +271,13 @@
                 "destinationNamespace": {
                     "type": "string"
                 },
+                "enablePolicyManifests": {
+                    "type": "boolean"
+                },
                 "exceptionBackgroundMode": {
+                    "type": "boolean"
+                },
+                "legacyExceptions": {
                     "type": "boolean"
                 }
             }

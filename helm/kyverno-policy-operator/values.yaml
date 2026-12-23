@@ -66,15 +66,35 @@ resources:
     memory: 220Mi
 
 policyOperator:
-  # Set where to install PolicyExceptions
+  # Comma-separated namespaces whose Giant Swarm PolicyExceptions are reconciled. The Kyverno
+  # PolicyExceptions are written next to each Giant Swarm PolicyException. PolicyManifests are
+  # written to the first namespace.
   destinationNamespace: "policy-exceptions"
-  # Apply the generated PolicyExceptions also in Kyverno background scans. Changes audit results from fail to skip.
+  # Namespaces whose Giant Swarm PolicyExceptions get only a policies.kyverno.io PolicyException,
+  # no kyverno.io/v2 one. One generated for them before is deleted. legacyExceptions: false does
+  # this for every namespace. A namespace only takes effect when it is also in destinationNamespace.
+  celOnlyNamespaces: []
+  # Reconcile PolicyManifests into kyverno.io/v2 PolicyExceptions. Off: policy-meta-operator, which
+  # produces PolicyManifests, is not in use. Only takes effect while legacy exceptions are written.
+  enablePolicyManifests: false
+  # Apply the generated kyverno.io/v2 PolicyExceptions also in Kyverno background scans. Changes audit results
+  # from fail to skip. Has no effect on the policies.kyverno.io PolicyExceptions.
   exceptionBackgroundMode: true
+  # Also write kyverno.io/v2 PolicyExceptions. Set to false once all policies are CEL policies:
+  # the operator then deletes the kyverno.io/v2 PolicyExceptions it generated from Giant Swarm
+  # PolicyExceptions, and the legacy chart-operator bypass. Those generated from PolicyManifests
+  # (gs-kpo-<name>-exceptions) are not deleted.
+  legacyExceptions: true
   chartOperatorExceptionKinds:
     - PolicyException
     - Namespace
 
 monitoring:
+  podMonitor:
+    # Scrape the operator's metrics endpoint. Only rendered when the cluster serves
+    # monitoring.coreos.com/v1 PodMonitor.
+    enabled: true
+
   podLogs:
     # Enable log collection for monitoring.
     enabled: true

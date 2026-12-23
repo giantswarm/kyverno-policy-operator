@@ -42,6 +42,7 @@ spec:
               topologyKey: kubernetes.io/hostname
             weight: 100
       serviceAccountName: {{ include "resource.default.name"  . }}
+      automountServiceAccountToken: true
       securityContext:
         {{- with .Values.podSecurityContext }}
           {{- . | toYaml | nindent 8 }}
@@ -57,10 +58,15 @@ spec:
         {{- if .Values.policyOperator.destinationNamespace }}
           - --destination-namespace={{ .Values.policyOperator.destinationNamespace }}
         {{- end }}
+        {{- with .Values.policyOperator.celOnlyNamespaces }}
+          - --cel-only-namespaces={{ join "," . }}
+        {{- end }}
         {{- if .Values.policyOperator.chartOperatorExceptionKinds }}
           - --chart-operator-exception-kinds={{ .Values.policyOperator.chartOperatorExceptionKinds | join "," }}
         {{- end }}
           - --background-mode={{ .Values.policyOperator.exceptionBackgroundMode }}
+          - --legacy-exceptions={{ .Values.policyOperator.legacyExceptions }}
+          - --enable-policy-manifests={{ .Values.policyOperator.enablePolicyManifests }}
         ports:
         - containerPort: 8080
           name: metrics

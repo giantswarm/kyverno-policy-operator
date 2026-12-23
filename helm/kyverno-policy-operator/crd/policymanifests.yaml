@@ -3,14 +3,14 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.14.0
+    controller-gen.kubebuilder.io/version: v0.16.5
     helm.sh/resource-policy: keep
     meta.helm.sh/release-name: policy-api-crds
     meta.helm.sh/release-namespace: policy-system
   name: policymanifests.policy.giantswarm.io
   labels:
-    app.kubernetes.io/managed-by: "Helm"
-    application.giantswarm.io/team: "shield"
+    app.kubernetes.io/managed-by: Helm
+    application.giantswarm.io/team: shield
 spec:
   group: policy.giantswarm.io
   names:
@@ -22,7 +22,11 @@ spec:
     singular: policymanifest
   scope: Cluster
   versions:
-    - name: v1alpha1
+    - additionalPrinterColumns:
+        - jsonPath: .spec.mode
+          name: Mode
+          type: string
+      name: v1alpha1
       schema:
         openAPIV3Schema:
           description: PolicyManifest is the Schema for the policymanifests API
@@ -57,13 +61,27 @@ spec:
                     properties:
                       kind:
                         type: string
+                      match:
+                        default: Workload
+                        description: |-
+                          Match says what the target covers: Workload (default) or Exact. An empty value means
+                          Workload. Only PolicyException uses it; PolicyManifest and AutomatedException ignore it.
+                        enum:
+                          - Workload
+                          - Exact
+                        type: string
                       names:
                         items:
                           type: string
                         type: array
                         x-kubernetes-list-type: atomic
                       namespaces:
+                        description: |-
+                          Namespaces the target covers. Each one names a namespace or is a pattern with * and ?, and
+                          has at least one other character: a pattern of only wildcards, or an empty value, is
+                          rejected, since it would cover every namespace.
                         items:
+                          pattern: '[^*?]'
                           type: string
                         type: array
                         x-kubernetes-list-type: atomic
@@ -79,13 +97,27 @@ spec:
                     properties:
                       kind:
                         type: string
+                      match:
+                        default: Workload
+                        description: |-
+                          Match says what the target covers: Workload (default) or Exact. An empty value means
+                          Workload. Only PolicyException uses it; PolicyManifest and AutomatedException ignore it.
+                        enum:
+                          - Workload
+                          - Exact
+                        type: string
                       names:
                         items:
                           type: string
                         type: array
                         x-kubernetes-list-type: atomic
                       namespaces:
+                        description: |-
+                          Namespaces the target covers. Each one names a namespace or is a pattern with * and ?, and
+                          has at least one other character: a pattern of only wildcards, or an empty value, is
+                          rejected, since it would cover every namespace.
                         items:
+                          pattern: '[^*?]'
                           type: string
                         type: array
                         x-kubernetes-list-type: atomic
@@ -102,3 +134,4 @@ spec:
           type: object
       served: true
       storage: true
+      subresources: {}

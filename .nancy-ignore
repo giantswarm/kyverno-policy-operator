@@ -2,3 +2,4 @@ CVE-2026-124275 until=2027-01-15 # k8s.io/client-go@v0.37.2 since=2026-12-16
 CVE-2026-126533 until=2027-01-15 # k8s.io/client-go@v0.37.2 since=2026-12-16
 CVE-2026-122132 until=2027-01-15 # github.com/go-chi/chi/v5@v5.5.0 since=2026-12-16
 CVE-2021-43668 until=2027-01-15 # github.com/syndtr/goleveldb@v1.0.1-0.20220721030215-126854af5e6d since=2026-12-16
+CVE-2026-137570 until=2027-01-15 # github.com/open-policy-agent/opa@v1.20.2 since=2026-12-21 (opa >=1.21 needs gobwas/glob v1, which kyverno v1.19 cannot build with)
