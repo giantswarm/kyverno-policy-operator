@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Chart: the CRD adoption hook hands the `policyexceptions`, `policymanifests` and `automatedexceptions` CRDs to the `policy-api-crds` release when they exist; it used to relabel only `policyexceptions`. The bundled CRDs, installed only with `crds.install: true` (default `false`), now match policy-api v1.0.0, so installing them no longer drops `match` and the namespace rule.
 - Require policy-api v1.0.0, which adds the gspolex namespace rule: every target needs a namespace that is not empty or made only of `*` and `?`, so a gspolex can no longer exempt a kind in every namespace or a cluster-scoped kind other than `Namespace`.
 - Bump `github.com/sigstore/cosign/v3` to v3.1.7 for CVE-2026-154345.
 - Raise the `golangci-lint` pre-commit hook timeout from 300s to 600s. This repo's lint run costs ~320s on GitHub-hosted runners, so the hook exited 4 with `Timeout exceeded` while reporting 0 issues.
