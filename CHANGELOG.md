@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Require policy-api v1.0.0-rc.1, which adds the gspolex namespace rule: every target needs a namespace that is not empty or made only of `*` and `?`, so a gspolex can no longer exempt a kind in every namespace or a cluster-scoped kind other than `Namespace`.
+- Require policy-api v1.0.0, which adds the gspolex namespace rule: every target needs a namespace that is not empty or made only of `*` and `?`, so a gspolex can no longer exempt a kind in every namespace or a cluster-scoped kind other than `Namespace`.
 - Bump `github.com/sigstore/cosign/v3` to v3.1.7 for CVE-2026-154345.
 - Raise the `golangci-lint` pre-commit hook timeout from 300s to 600s. This repo's lint run costs ~320s on GitHub-hosted runners, so the hook exited 4 with `Timeout exceeded` while reporting 0 issues.
 - Regenerate values.schema.json for the strict schema configuration.
