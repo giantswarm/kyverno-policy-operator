@@ -9,8 +9,8 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/kyverno/api v0.0.1-alpha.6
 	github.com/kyverno/kyverno v1.19.2
-	github.com/onsi/ginkgo/v2 v2.40.4
-	github.com/onsi/gomega v1.47.5
+	github.com/onsi/ginkgo/v2 v2.41.0
+	github.com/onsi/gomega v1.47.6
 	github.com/prometheus/client_golang v1.25.0
 	github.com/stretchr/testify v1.12.1
 	k8s.io/api v0.37.4
@@ -162,7 +162,7 @@ require (
 	github.com/google/go-containerregistry v0.22.1 // indirect
 	github.com/google/go-github/v88 v88.0.0 // indirect
 	github.com/google/go-querystring v1.2.0 // indirect
-	github.com/google/pprof v0.0.0-20261213200306-ca7c90aa472b // indirect
+	github.com/google/pprof v0.0.0-20261226191747-6a9d7e0fa8d5 // indirect
 	github.com/google/s2a-go v0.1.11 // indirect
 	github.com/googleapis/enterprise-certificate-proxy v0.3.25 // indirect
 	github.com/googleapis/gax-go/v2 v2.27.0 // indirect
